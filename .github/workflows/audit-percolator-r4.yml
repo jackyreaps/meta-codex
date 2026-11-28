@@ -1,170 +1,30 @@
-name: Fetch Bug 4 Live State & Round 5 Scripts
+name: Diff Live Mainnet (887ba02) vs Upstream Fix (8774e86)
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
-  fetch-bug4:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      RPC_URL: "https://api.mainnet-beta.solana.com"
-      MARKET: "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp"
-      LP_PORTFOLIO: "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ"
-      AMM_CTX: "6A7KGg4LgJhCr3qEGk6qNDPpEteTP3Svzovxa9pW6Te9"
-      OWNER: "aeyakovenko"
-
+  diff-fix:
+    runs-on: ubuntu-latest
     steps:
-      - name: Setup Node + pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Clone repos
+      - name: Clone and extract Program.lean handler diff
         run: |
           set -euo pipefail
-          git clone --depth 1 "https://github.com/${OWNER}/percolator-cli.git"
-          git clone "https://github.com/${OWNER}/percolator-lean.git"
-          git -C percolator-lean checkout --detach 887ba02
-
-      - name: Install deps
-        run: |
-          set -euo pipefail
-          cd percolator-cli
-          pnpm install --frozen-lockfile || pnpm install
-
-      - name: Write fetch script
-        run: |
-          set -euo pipefail
-          cat > percolator-cli/fetch-bug4.ts <<'EOF'
-          import { Connection, PublicKey } from "@solana/web3.js";
-          import * as lean from "./src/lean/index.ts";
-
-          const c = new Connection(process.env.RPC_URL!, "confirmed");
-          const ser = (_: string, v: unknown) =>
-            typeof v === "bigint" ? v.toString() : v;
-
-          const get = async (label: string, addr: string) => {
-            const k = new PublicKey(addr);
-            const acc = await c.getAccountInfo(k);
-            if (!acc) {
-              console.log(`=== ${label} (${addr}) ===`);
-              console.log("(account not found / not owned by expected program)");
-              return null;
-            }
-            console.log(`=== ${label} (${addr}) ===`);
-            console.log(`owner=${acc.owner.toBase58()} lamports=${acc.lamports} size=${acc.data.length}`);
-            return acc.data;
-          };
-
-          const mkt = await get("ITEM 1: LIVE MARKET", process.env.MARKET!);
-          if (mkt) {
-            try {
-              console.log(JSON.stringify(lean.parseMarket(Buffer.from(mkt)), ser, 2));
-            } catch (e) {
-              console.log("parseMarket failed:", String(e));
-              console.log("RAW HEX:", Buffer.from(mkt).toString("hex"));
-            }
-          }
-
-          const lp = await get("ITEM 6A: LP PORTFOLIO", process.env.LP_PORTFOLIO!);
-          if (lp) {
-            const parsePortfolio = (lean as any).parsePortfolio;
-            if (typeof parsePortfolio === "function") {
-              try {
-                console.log(JSON.stringify(parsePortfolio(Buffer.from(lp)), ser, 2));
-              } catch (e) {
-                console.log("parsePortfolio failed:", String(e));
-                console.log("RAW HEX:", Buffer.from(lp).toString("hex"));
-              }
-            } else {
-              console.log("parsePortfolio not exported — RAW HEX:");
-              console.log(Buffer.from(lp).toString("hex"));
-            }
-          }
-
-          const ctx = await get("ITEM 6B: AMM CTX", process.env.AMM_CTX!);
-          if (ctx) {
-            const candidates = ["parsePropAmmCtx", "parseAmmCtx", "parsePropAmm", "parseMatcherCtx"];
-            const parserName = candidates.find((n) => typeof (lean as any)[n] === "function");
-            if (parserName) {
-              try {
-                console.log(`(using ${parserName})`);
-                console.log(JSON.stringify((lean as any)[parserName](Buffer.from(ctx)), ser, 2));
-              } catch (e) {
-                console.log(`${parserName} failed:`, String(e));
-                console.log("RAW HEX:", Buffer.from(ctx).toString("hex"));
-              }
-            } else {
-              console.log("No AMM ctx parser found — RAW HEX:");
-              console.log(Buffer.from(ctx).toString("hex"));
-            }
-          }
-          EOF
-
-      - name: Item 1 & 6 — dump live mainnet state
-        run: |
-          set -euo pipefail
-          cd percolator-cli
-          npx tsx fetch-bug4.ts 2>&1 | tee live-state.log
-
-      - name: Items 2-5 — dump all _lean-round5-*.ts scripts
-        run: |
-          set -euo pipefail
-          cd percolator-cli
-          {
-            echo "=== LIST OF ROUND-5 SCRIPTS ==="
-            ls -la scripts/_lean-round5* 2>/dev/null || echo "(no _lean-round5* files in scripts/)"
-            echo
-            shopt -s nullglob
-            files=(scripts/_lean-round5*.ts)
-            if [ ${#files[@]} -eq 0 ]; then
-              echo "PATTERN MATCHED ZERO FILES"
-              echo "Available scripts:"
-              ls -la scripts/ || true
-            else
-              for f in "${files[@]}"; do
-                echo "=========================================="
-                echo "FILE: $f"
-                echo "=========================================="
-                cat "$f"
-                echo
-              done
-            fi
-          } 2>&1 | tee round5-scripts.log
-
-      - name: Also dump any PropAMM / Matcher source in percolator-lean
-        run: |
-          set -euo pipefail
+          git clone --filter=blob:none https://github.com/aeyakovenko/percolator-lean.git
           cd percolator-lean
-          {
-            echo "=== Lean files mentioning PropAmm / PropAMM / Matcher ==="
-            grep -rln -E 'PropAmm|PropAMM|Matcher|matcher' --include='*.lean' . 2>/dev/null || true
-            echo
-            for f in $(grep -rln -E 'PropAmm|PropAMM|Matcher|matcher' --include='*.lean' . 2>/dev/null); do
-              echo "=========================================="
-              echo "FILE: $f"
-              echo "=========================================="
-              cat "$f"
-              echo
-            done
-          } 2>&1 | tee ../propamm-lean-source.log
 
-      - name: Upload artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bug4-fetch-${{ github.run_id }}
-          path: |
-            percolator-cli/live-state.log
-            percolator-cli/round5-scripts.log
-            propamm-lean-source.log
-          if-no-files-found: warn
-          retention-days: 30
+          echo "=== COMMITS 887ba02..8774e86 ==="
+          git log --oneline 887ba02..8774e86
+
+          echo
+          echo "=== STAT ==="
+          git diff 887ba02..8774e86 --stat
+
+          echo
+          echo "=== PROGRAM.LEAN (handlers only) ==="
+          git diff 887ba02..8774e86 -- Percolator/Program.lean
+
+          echo
+          echo "=== realizeWinnerPnl / verifyLegFresh / DepositInsurance hunks ==="
+          git diff 887ba02..8774e86 -- Percolator/Program.lean | \
+            grep -n -A 30 -E 'realizeWinnerPnl|verifyLegFresh|insFronted|checkAllLegsFresh|entryK|lastMarkPrice' || true
