@@ -1,0 +1,125 @@
+name: Record Live Mainnet Program Hash + Lean Spec Diff
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: percolator-hash-check
+  cancel-in-progress: true
+
+jobs:
+  check-hash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OWNER: aeyakovenko
+      PROGRAM_ID: "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB"
+      DEPLOYED_SHA: "887ba02"           # per README: mainnet round-4
+      BASE_SHA: "46969cd"               # last commit before Issue #117, per your assertion
+
+    steps:
+      - name: Install Solana CLI (Anza installer)
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/share/solana/install/active_release/bin/solana" --version
+
+      - name: Dump live mainnet program bytecode
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          solana program dump -u m "${PROGRAM_ID}" out/mainnet_percolator.so
+          echo "=== LIVE MAINNET SHA-256 (${PROGRAM_ID}) ==="
+          sha256sum out/mainnet_percolator.so
+          echo "=== SIZE ==="
+          wc -c out/mainnet_percolator.so
+          echo "=== SOLANA VERSION USED ==="
+          solana --version
+
+      - name: Clone percolator-lean (full history for diff)
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none "https://github.com/${OWNER}/percolator-lean.git"
+          cd percolator-lean
+          # record what we actually diffed
+          git rev-parse HEAD > ../out/lean-head.txt
+          git log -1 --oneline >> ../out/lean-head.txt
+
+      - name: Undeployed upstream diff (BASE_SHA..HEAD / Issue #117)
+        run: |
+          set -euo pipefail
+          cd percolator-lean
+          {
+            echo "=== RANGE: ${BASE_SHA}..HEAD ==="
+            echo "HEAD is: $(git rev-parse HEAD)"
+            echo
+            if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              echo "=== COMMITS ==="
+              git log --oneline "${BASE_SHA}..HEAD"
+              echo
+              echo "=== DIFF: Percolator/Program.lean ==="
+              git diff "${BASE_SHA}..HEAD" -- Percolator/Program.lean
+              echo
+              echo "=== DIFF STAT (full tree) ==="
+              git diff --stat "${BASE_SHA}..HEAD"
+            else
+              echo "Commit ${BASE_SHA} not reachable from HEAD — skipping diff."
+              echo "Recent history:"
+              git log -n 20 --oneline
+            fi
+          } | tee ../out/issue117-diff.log
+
+      - name: Also record deployed commit's Program.lean for future comparison
+        run: |
+          set -euo pipefail
+          cd percolator-lean
+          {
+            echo "=== Program.lean at ${DEPLOYED_SHA} ==="
+            if git cat-file -e "${DEPLOYED_SHA}^{commit}" 2>/dev/null; then
+              git show "${DEPLOYED_SHA}:Percolator/Program.lean"
+            else
+              echo "Commit ${DEPLOYED_SHA} not reachable from HEAD."
+            fi
+          } | tee ../out/program-lean-at-deployed.log
+
+      - name: Write summary
+        run: |
+          set -euo pipefail
+          {
+            echo "# Bug 4 mainnet bytecode record"
+            echo
+            echo "Program: \`${PROGRAM_ID}\`"
+            echo
+            echo '```'
+            sha256sum out/mainnet_percolator.so
+            echo '```'
+            echo
+            echo "Solana CLI: $(solana --version 2>/dev/null || echo 'unknown')"
+            echo "Dumped at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "**Note:** this hash is a record of the deployed bytecode. It is"
+            echo "NOT a verification that the deployed bytecode matches \`${DEPLOYED_SHA}\`."
+            echo "That requires rebuilding \`percolator-prog@${DEPLOYED_SHA}\` with the"
+            echo "matching toolchain and comparing via \`solana-verify\`."
+          } > out/SUMMARY.md
+          cat out/SUMMARY.md
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: percolator-hash-${{ github.run_id }}
+          path: |
+            out/mainnet_percolator.so
+            out/SUMMARY.md
+            out/issue117-diff.log
+            out/program-lean-at-deployed.log
+            out/lean-head.txt
+          if-no-files-found: warn
+          retention-days: 90
