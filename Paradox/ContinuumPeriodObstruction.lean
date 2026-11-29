@@ -31,8 +31,8 @@ structure CoefficientRestriction where
   smallField : Type
   largeField : Type
   baseChange : smallField → largeField
-  statementHoldsOnSmall : Sort 0
-  statementOpenOnLarge  : Sort 0
+  statementHoldsOnSmall : _root_.Prop
+  statementOpenOnLarge  : _root_.Prop
   openGap : statementHoldsOnSmall ∧ ¬ statementOpenOnLarge
 
 /-- Dependence on deep external input that is not discharged inside
@@ -48,17 +48,17 @@ structure DeepInputDependency where
     or an independent combinatorial model of the lattice. -/
 structure NoCombinatorialControl where
   continuumObjects : Type
-  relations        : continuumObjects → Sort 0
-  generatesFinite  : Sort 0 := False
-  effectiveBounds  : Sort 0 := False
-  independentModel : Sort 0 := False
+  relations        : continuumObjects → _root_.Prop
+  generatesFinite  : _root_.Prop := False
+  effectiveBounds  : _root_.Prop := False
+  independentModel : _root_.Prop := False
   failure : ¬ generatesFinite ∧ ¬ effectiveBounds ∧ ¬ independentModel
 
 /-- Non-uniformity: the method does not supply a single argument that
     works uniformly across the whole intended class. -/
 structure NonUniformity where
   intendedClass : Type
-  methodApplies : intendedClass → Sort 0
+  methodApplies : intendedClass → _root_.Prop
   failsOnSome   : ∃ x, ¬ methodApplies x
 
 /-- Aggregate obstruction package. -/
@@ -71,13 +71,13 @@ structure ContinuumObstruction where
   active   : (scope? ≠ none) ∨ (coeff? ≠ none) ∨ (deep? ≠ none) ∨
              (comb? ≠ none) ∨ (uniform? ≠ none)
 
-/-- Helper keeping the `Option NoCombinatorialControl` check strictly in `Sort 0`. -/
-def combFailureOrTrue : Option NoCombinatorialControl → Sort 0
+/-- Helper keeping the `Option NoCombinatorialControl` check strictly in `_root_.Prop`. -/
+def combFailureOrTrue : Option NoCombinatorialControl → _root_.Prop
   | some c => c.failure
   | none   => True
 
 /-- Canonical filter predicate. -/
-def lacksFiniteControl (O : ContinuumObstruction) : Sort 0 :=
+def lacksFiniteControl (O : ContinuumObstruction) : _root_.Prop :=
   O.active ∧ combFailureOrTrue O.comb?
 
 /-- `cast` round-trip on arbitrary equal types. -/
@@ -170,13 +170,13 @@ theorem continuum_orbit_underdetermined :
   exact hne (fin_succ_inj n m hEq)
 
 /-- Diagonalization: any finite list of predicates on `Nat` misses at least one. -/
-private def diag (gens : List (Nat → Sort 0)) (n : Nat) : Sort 0 :=
+private def diag (gens : List (Nat → _root_.Prop)) (n : Nat) : _root_.Prop :=
   match gens[n]? with
   | some g => ¬ g n
   | none   => True
 
-private theorem mem_exists_getElem? (g : Nat → Sort 0) :
-    ∀ (gens : List (Nat → Sort 0)), g ∈ gens → ∃ n : Nat, gens[n]? = some g
+private theorem mem_exists_getElem? (g : Nat → _root_.Prop) :
+    ∀ (gens : List (Nat → _root_.Prop)), g ∈ gens → ∃ n : Nat, gens[n]? = some g
   | [], h => by cases h
   | head :: tail, h => by
     rcases List.mem_cons.mp h with rfl | hmem
@@ -184,7 +184,7 @@ private theorem mem_exists_getElem? (g : Nat → Sort 0) :
     · rcases mem_exists_getElem? g tail hmem with ⟨k, hk⟩
       exact ⟨k + 1, hk⟩
 
-private theorem diag_not_in_list (gens : List (Nat → Sort 0)) :
+private theorem diag_not_in_list (gens : List (Nat → _root_.Prop)) :
     ∀ g ∈ gens, diag gens ≠ g := by
   intro g hg hEq
   rcases mem_exists_getElem? g gens hg with ⟨n, hn⟩
@@ -195,7 +195,7 @@ private theorem diag_not_in_list (gens : List (Nat → Sort 0)) :
     produce a finite generating list of all relations whenever `G = Nat`. -/
 theorem continuum_equality_does_not_yield_generators :
     ∀ {G MT : Type}, G = MT → (G = Nat) →
-      ¬ ∃ (gens : List (G → Sort 0)), ∀ (r : G → Sort 0), r ∈ gens := by
+      ¬ ∃ (gens : List (G → _root_.Prop)), ∀ (r : G → _root_.Prop), r ∈ gens := by
   intro G MT _ hNat ⟨gens, hGen⟩
   subst hNat
   exact diag_not_in_list gens (diag gens) (hGen (diag gens)) rfl
