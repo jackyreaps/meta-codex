@@ -6,53 +6,41 @@ on:
 jobs:
   dump-amm:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          node-version: "20"
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
+          node-version: '20'
+
       - name: Clone, build, dump
         run: |
           set -euo pipefail
+          npm install -g pnpm
           git clone --depth 1 https://github.com/aeyakovenko/percolator-cli.git
           cd percolator-cli
           pnpm install --frozen-lockfile
           pnpm build
-          cat > /tmp/dump-r4.mts << 'EOF'
+          cat > dump-r4.mts << 'EOF'
           import { Connection, PublicKey } from "@solana/web3.js";
-          import * as lean from "./dist/index.js";
+          import * as lean from "./src/lean/index.js";
 
           const c = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
-          const ser = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
+          const ser = (_: string, v: unknown) => typeof v === "bigint" ? v.toString() : v;
 
           const CTX = "9Uma1UzFPj3oV1snyR9XqGWs4pCSa36aquQBpwJbDYtJ";
-          const LP = "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ";
+          const LP  = "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ";
 
           const ctxInfo = await c.getAccountInfo(new PublicKey(CTX));
-          if (!ctxInfo) throw new Error("ctx missing: " + CTX);
-          console.log("=== LIVE ROUND 4 ORACLE_AMM_CTX (9Uma1Uz...) ===");
+          if (!ctxInfo) throw new Error("ctx missing");
+          console.log("=== LIVE ROUND 4 ORACLE_AMM_CTX ===");
           console.log("size=", ctxInfo.data.length, "owner=", ctxInfo.owner.toBase58());
-          const parseCtx =
-            (lean as any).parseOracleAmmCtx ?? (lean as any).parsePropAmmCtx;
-          if (typeof parseCtx !== "function") {
-            console.log(
-              "parse* keys:",
-              Object.keys(lean)
-                .filter((k) => k.startsWith("parse"))
-                .join(", ")
-            );
-            throw new Error("no oracle/prop amm ctx parser");
-          }
+          const parseCtx = (lean as any).parseOracleAmmCtx ?? (lean as any).parsePropAmmCtx;
           console.log(JSON.stringify(parseCtx(Buffer.from(ctxInfo.data)), ser, 2));
 
           const lpInfo = await c.getAccountInfo(new PublicKey(LP));
-          if (!lpInfo) throw new Error("lp missing: " + LP);
-          console.log("=== LIVE SHARED LP PORTFOLIO (FZ2C2kHZ...) ===");
+          if (!lpInfo) throw new Error("lp missing");
+          console.log("=== LIVE SHARED LP PORTFOLIO ===");
           console.log("size=", lpInfo.data.length, "owner=", lpInfo.owner.toBase58());
           console.log(JSON.stringify(lean.parsePortfolio(Buffer.from(lpInfo.data)), ser, 2));
           EOF
-          # run from repo root so ./dist resolves
-          npx tsx /tmp/dump-r4.mts
+          pnpm exec tsx dump-r4.mts
