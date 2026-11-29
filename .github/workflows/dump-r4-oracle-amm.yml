@@ -6,25 +6,26 @@ on:
 jobs:
   dump-amm:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
 
       - name: Clone, build, dump
         run: |
           set -euo pipefail
           npm install -g pnpm@9
-          git clone --depth 1 https://github.com
+          git clone --depth 1 https://github.com/aeyakovenko/percolator-cli.git
           cd percolator-cli
           pnpm install --no-frozen-lockfile
           pnpm build
           cat > dump-r4.mts << 'EOF'
           import { Connection, PublicKey } from "@solana/web3.js";
-          import * as lean from "./src/lean/index.js";
+          import * as lean from "./dist/index.js";
 
-          const c = new Connection("https://solana.com", "confirmed");
+          const c = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
           const ser = (_: string, v: unknown) => typeof v === "bigint" ? v.toString() : v;
 
           const CTX = "9Uma1UzFPj3oV1snyR9XqGWs4pCSa36aquQBpwJbDYtJ";
@@ -35,6 +36,10 @@ jobs:
           console.log("=== LIVE ROUND 4 ORACLE_AMM_CTX ===");
           console.log("size=", ctxInfo.data.length, "owner=", ctxInfo.owner.toBase58());
           const parseCtx = (lean as any).parseOracleAmmCtx ?? (lean as any).parsePropAmmCtx;
+          if (typeof parseCtx !== "function") {
+            console.log("parse*:", Object.keys(lean).filter((k) => k.startsWith("parse")).join(", "));
+            throw new Error("no amm ctx parser");
+          }
           console.log(JSON.stringify(parseCtx(Buffer.from(ctxInfo.data)), ser, 2));
 
           const lpInfo = await c.getAccountInfo(new PublicKey(LP));
