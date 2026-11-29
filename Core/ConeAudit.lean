@@ -9,6 +9,8 @@ Walks a theorem's transitive dependency cone using:
 2. Module-origin filtering (`env.getModuleIdxFor?`) so imported Mathlib / stdlib
    declarations (even those outside the `Mathlib.*` namespace, like `Complex.*` or `Nat.*`)
    are skipped in O(1) without walking thousands of library lemmas.
+3. Continuum-period comb detection (`ContinuumObstruction`, `lacksFiniteControl`,
+   `captureRateBps`, `evaluateCombMetrics`) emitting finite-control warnings.
 -/
 
 namespace MetaCodex.Core
@@ -46,6 +48,15 @@ private partial def peelsToTrue : Expr → Bool
   | .lam _ _ body _ => peelsToTrue body
   | .mdata _ inner => peelsToTrue inner
   | _ => false
+
+/-- Returns `true` if `n` matches one of the continuum-period comb markers. -/
+private def isContinuumCombMarker (n : Name) : Bool :=
+  let s := n.toString
+  s.endsWith "ContinuumObstruction" ||
+  s.endsWith "lacksFiniteControl" ||
+  s.endsWith "captureRateBps" ||
+  s.endsWith "evaluateCombMetrics" ||
+  s.endsWith "temporalCaptureWeight"
 
 /-- Collect all constant names referenced in an `Expr`. -/
 private partial def collectExprConsts (e : Expr) (acc : NameSet := {}) : NameSet :=
@@ -94,14 +105,18 @@ partial def collectOpaqueSafeCone (env : Environment) (root : Name) :
   visit [root] {} #[] #[]
 
 /-- `#audit_theorem <theoremName>` walks the full opaque-safe transitive cone and flags
-    vacuous (`True`-peeling) definitions, `opaque` boundaries, and custom axioms. -/
+    vacuous (`True`-peeling) definitions, `opaque` boundaries, custom axioms, and
+    continuum-period comb markers. -/
 elab "#audit_theorem " thmId:ident : command => do
   let thmName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo thmId
   let env ← getEnv
   let (cone, opaqueBounds, customAxioms) := collectOpaqueSafeCone env thmName
   let mut vacuous : Array Name := #[]
+  let mut combHits : Array Name := #[]
   for c in cone do
     if c != thmName then
+      if isContinuumCombMarker c then
+        combHits := combHits.push c
       if let some cinfo := env.find? c then
         if let some val := cinfo.value? (allowOpaque := true) then
           if peelsToTrue val || peelsToTrue cinfo.type then
@@ -111,8 +126,10 @@ elab "#audit_theorem " thmId:ident : command => do
     logWarning m!"  [OPAQUE BOUNDARY] `{op}` is declared `opaque` (body inspected via `allowOpaque := true`)."
   for ax in customAxioms do
     logWarning m!"  [CUSTOM AXIOM] `{ax}` is an unproved axiom in the active cone."
-  if vacuous.isEmpty then
-    logInfo m!"Audit complete: 0 vacuous definitions found."
+  for ch in combHits do
+    logWarning m!"  [CONTINUUM COMB] `{ch}`: Continuum-period argument detected — supplies realization-group equality or Galois-orbit reduction without effective bounds, finite generating sets of relations, or an independent combinatorial lattice model."
+  if vacuous.isEmpty && combHits.isEmpty then
+    logInfo m!"Audit complete: 0 vacuous definitions or continuum-comb markers found."
   else
     for v in vacuous do
       logWarning m!"  [VACUOUS] `{v}` reduces syntactically to `True`."
