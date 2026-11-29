@@ -1,0 +1,139 @@
+name: Inspect OracleAmmMatcher Runtime Quote Handler
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-amm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OWNER: aeyakovenko
+      MATCHER_SHA: "b8208ca"      # deployed matcher per README
+      CORE_SHA: "911a5fb"         # deployed core (alt: 3faf5b3)
+      CORE_SHA_ALT: "3faf5b3"
+
+    steps:
+      - name: Clone percolator-lean with history
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none "https://github.com/${OWNER}/percolator-lean.git"
+          cd percolator-lean
+          echo "=== HEAD at clone: $(git rev-parse HEAD) ==="
+          for sha in "${MATCHER_SHA}" "${CORE_SHA}" "${CORE_SHA_ALT}"; do
+            echo "--- resolving ${sha} ---"
+            if ! git cat-file -e "${sha}^{commit}" 2>/dev/null; then
+              echo "  not present; attempting fetch by SHA"
+              git fetch --depth 1 origin "${sha}" 2>&1 || echo "  fetch failed"
+            fi
+            if git cat-file -e "${sha}^{commit}" 2>/dev/null; then
+              echo "  OK: $(git rev-parse "${sha}")"
+            else
+              echo "  UNRESOLVED: ${sha}"
+            fi
+          done
+
+      - name: Checkout matcher SHA (or fall back)
+        run: |
+          set -euo pipefail
+          cd percolator-lean
+          if git cat-file -e "${MATCHER_SHA}^{commit}" 2>/dev/null; then
+            git checkout --detach "${MATCHER_SHA}"
+            echo "checked out MATCHER_SHA -> $(git rev-parse HEAD)"
+          else
+            echo "MATCHER_SHA unavailable; staying on current HEAD $(git rev-parse HEAD)"
+          fi
+          git rev-parse HEAD > ../checked-out-sha.txt
+
+      - name: Locate matcher file
+        run: |
+          set -euo pipefail
+          cd percolator-lean
+          {
+            echo "=== FILENAME SEARCH ==="
+            find . -name 'OracleAmmMatcher.lean' -not -path './.git/*' 2>/dev/null
+            echo
+            echo "=== FUZZY SEARCH ==="
+            find . \( -iname '*oracle*matcher*' -o -iname '*oracleamm*' -o -iname '*matcher*' \) \
+              -name '*.lean' -not -path './.git/*' 2>/dev/null
+            echo
+            echo "=== CONTENT SEARCH ==="
+            grep -rln -E 'PropAmm|OracleAmm|TradeWithMatcher|oracleDiverged' \
+              --include='*.lean' . 2>/dev/null || true
+            echo
+            echo "=== PERCOLATOR/ DIR LISTING ==="
+            ls -la Percolator/ 2>/dev/null || echo "(no Percolator/ dir)"
+            echo
+            echo "=== ALL .lean FILES (top levels) ==="
+            find . -maxdepth 3 -name '*.lean' -not -path './.git/*' 2>/dev/null | sort
+          } | tee ../locate.log
+
+      - name: Dump matcher defs + targeted regions + full file
+        run: |
+          set -euo pipefail
+          cd percolator-lean
+          F=$(find . -name 'OracleAmmMatcher.lean' -not -path './.git/*' | head -1)
+          if [ -z "$F" ]; then
+            F=$(grep -rln -E 'oracleDiverged|TradeWithMatcher' --include='*.lean' . 2>/dev/null | head -1)
+          fi
+          if [ -z "$F" ]; then
+            echo "ERR: cannot locate matcher source" | tee ../amm-dump.log
+            exit 0
+          fi
+          {
+            echo "=== FILE: $F ==="
+            wc -l "$F"
+            echo
+            echo "=== ALL DEFS / THEOREMS / STRUCTURES ==="
+            grep -nE '^(def|theorem|abbrev|lemma|instance|structure|@\[)' "$F" || true
+            echo
+            echo "=== KEY SYMBOL LOCATIONS ==="
+            grep -n -E 'lpEquity|postNot|maxUtilBps|corrGroup|oracleDiverged|lastRefreshSlot|totalLockedMm|lockMm' "$F" || true
+            echo
+            echo "=== CONTEXT AROUND oracleDiverged / 604 ==="
+            grep -n -B 3 -A 15 'oracleDiverged' "$F" || true
+            echo
+            echo "=== CONTEXT AROUND lpEquity ==="
+            grep -n -B 3 -A 25 'lpEquity' "$F" || true
+            echo
+            echo "=== CONTEXT AROUND postNot ==="
+            grep -n -B 3 -A 20 'postNot' "$F" || true
+            echo
+            echo "=== FULL FILE ==="
+            cat "$F"
+          } | tee ../amm-dump.log
+
+      - name: Dump core Program.lean at deployed core SHA
+        run: |
+          set -euo pipefail
+          cd percolator-lean
+          {
+            for sha in "${CORE_SHA}" "${CORE_SHA_ALT}"; do
+              if git cat-file -e "${sha}^{commit}" 2>/dev/null; then
+                echo "=== Program.lean at ${sha} ==="
+                git show "${sha}:Percolator/Program.lean" 2>/dev/null \
+                  || git ls-tree -r --name-only "${sha}" | grep -i 'program.*lean$' || true
+                break
+              fi
+            done
+            echo
+            echo "=== Program.lean at HEAD ==="
+            git show HEAD:Percolator/Program.lean 2>/dev/null \
+              || find . -name 'Program.lean' -not -path './.git/*' -exec sh -c 'echo "--- $1 ---"; cat "$1"' _ {} \;
+          } | tee ../core-dump.log
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amm-audit-${{ github.run_id }}
+          path: |
+            checked-out-sha.txt
+            locate.log
+            amm-dump.log
+            core-dump.log
+          if-no-files-found: warn
+          retention-days: 30
