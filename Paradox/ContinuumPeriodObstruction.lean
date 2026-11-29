@@ -54,6 +54,9 @@ structure NoCombinatorialControl where
   independentModel : Prop := False
   failure : ¬ generatesFinite ∧ ¬ effectiveBounds ∧ ¬ independentModel
 
+def NoCombinatorialControl.hasFailure (c : NoCombinatorialControl) : Prop :=
+  c.failure
+
 /-- Non-uniformity: the method does not supply a single argument that
     works uniformly across the whole intended class. -/
 structure NonUniformity where
@@ -74,22 +77,92 @@ structure ContinuumObstruction where
 /-- Canonical filter predicate. -/
 def lacksFiniteControl (O : ContinuumObstruction) : Prop :=
   O.active ∧
-  (match O.comb? with
-   | some c => c.failure
-   | none   => True : Prop)
+  match O.comb? with
+  | some c => c.hasFailure
+  | none   => True
+
+/-- `cast` round-trip on arbitrary equal types. -/
+private theorem cast_symm_cast (A B : Type) (hAB : A = B) (x : A) :
+    cast hAB.symm (cast hAB x) = x := by
+  subst hAB
+  rfl
+
+/-- Pigeonhole on `Fin`: there is no injective map `Fin (a + 1) → Fin (b + 1)` when `b < a`. -/
+private theorem no_inj_fin : ∀ (a b : Nat), b < a →
+    ∀ (f : Fin (a + 1) → Fin (b + 1)), ¬ (∀ i j, f i = f j → i = j)
+  | 0, _, hlt, _, _ => by omega
+  | a + 1, 0, _, f, hinj => by
+    have h01 : (⟨0, Nat.zero_lt_succ (a + 1)⟩ : Fin (a + 2)) = ⟨1, by omega⟩ :=
+      hinj ⟨0, Nat.zero_lt_succ (a + 1)⟩ ⟨1, by omega⟩ (Fin.ext (by
+        have hz1 : (f ⟨0, Nat.zero_lt_succ (a + 1)⟩).val = 0 := by omega
+        have hz2 : (f ⟨1, by omega⟩).val = 0 := by omega
+        omega))
+    injection h01 with hval
+    omega
+  | a + 1, b + 1, hlt, f, hinj => by
+    let last : Fin (a + 2) := ⟨a + 1, by omega⟩
+    let target : Fin (b + 2) := f last
+    let g : Fin (a + 1) → Fin (b + 1) := fun i =>
+      let y := f ⟨i.val, by omega⟩
+      if h : y.val < target.val then
+        ⟨y.val, by omega⟩
+      else
+        ⟨y.val - 1, by
+          have hne : y ≠ target := fun heq => by
+            have hEqLast : (⟨i.val, by omega⟩ : Fin (a + 2)) = last := hinj _ _ heq
+            injection hEqLast with hval
+            omega
+          have hvalNe : y.val ≠ target.val := fun hv => hne (Fin.ext hv)
+          omega⟩
+    refine no_inj_fin a b (by omega) g ?_
+    intro i j hEq
+    have h1 : (⟨i.val, by omega⟩ : Fin (a + 2)) ≠ last := fun heq => by
+      injection heq with hv; omega
+    have h2 : (⟨j.val, by omega⟩ : Fin (a + 2)) ≠ last := fun heq => by
+      injection heq with hv; omega
+    have hy1 : f ⟨i.val, by omega⟩ ≠ target := fun heq => h1 (hinj _ _ heq)
+    have hy2 : f ⟨j.val, by omega⟩ ≠ target := fun heq => h2 (hinj _ _ heq)
+    have hval1 : (f ⟨i.val, by omega⟩).val ≠ target.val := fun hv => hy1 (Fin.ext hv)
+    have hval2 : (f ⟨j.val, by omega⟩).val ≠ target.val := fun hv => hy2 (Fin.ext hv)
+    have hgVal : (g i).val = (g j).val := congrArg Fin.val hEq
+    dsimp [g] at hgVal
+    split at hgVal <;> split at hgVal
+    · have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext hgVal
+      have hij := hinj _ _ hf
+      injection hij with hv
+      exact Fin.ext hv
+    · omega
+    · omega
+    · have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext (by omega)
+      have hij := hinj _ _ hf
+      injection hij with hv
+      exact Fin.ext hv
+
+/-- `Fin (n + 1)` determines `n` uniquely. -/
+private theorem fin_succ_inj (n m : Nat) (h : Fin (n + 1) = Fin (m + 1)) : n = m := by
+  by_cases hnm : n = m
+  · exact hnm
+  · by_cases hlt : m < n
+    · refine False.elim (no_inj_fin n m hlt (fun i => cast h i) ?_)
+      intro i j hij
+      have h1 := cast_symm_cast (Fin (n + 1)) (Fin (m + 1)) h i
+      have h2 := cast_symm_cast (Fin (n + 1)) (Fin (m + 1)) h j
+      exact h1.symm.trans ((congrArg (cast h.symm) hij).trans h2)
+    · refine False.elim (no_inj_fin m n (by omega) (fun i => cast h.symm i) ?_)
+      intro i j hij
+      have h1 := cast_symm_cast (Fin (m + 1)) (Fin (n + 1)) h.symm i
+      have h2 := cast_symm_cast (Fin (m + 1)) (Fin (n + 1)) h.symm j
+      exact h1.symm.trans ((congrArg (cast h.symm.symm) hij).trans h2)
 
 /-- Underdetermination model: continuum orbit data leaves infinitely many
-    pairwise-distinct finite lattices (`{ k : Nat // k = n }`) compatible. -/
+    distinct finite lattices compatible. -/
 theorem continuum_orbit_underdetermined :
     ∃ (Lat : Nat → Type),
       (∀ n, Nonempty (Lat n)) ∧
       (∀ n m, n ≠ m → Lat n ≠ Lat m) := by
-  refine ⟨fun n => { k : Nat // k = n }, fun n => ⟨⟨n, rfl⟩⟩, ?_⟩
+  refine ⟨fun n => Fin (n + 1), fun n => ⟨⟨0, Nat.zero_lt_succ n⟩⟩, ?_⟩
   intro n m hne hEq
-  have hSub : Subsingleton { k : Nat // k = m } :=
-    ⟨fun a b => Subtype.ext (a.property.trans b.property.symm)⟩
-  have hElem : { k : Nat // k = m } := cast hEq ⟨n, rfl⟩
-  exact hne hElem.property
+  exact hne (fin_succ_inj n m hEq)
 
 /-- Diagonalization: any finite list of predicates on `Nat` misses at least one. -/
 private def diag (gens : List (Nat → Prop)) (n : Nat) : Prop :=
