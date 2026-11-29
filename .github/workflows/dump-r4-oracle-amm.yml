@@ -15,16 +15,16 @@ jobs:
       - name: Clone, build, dump
         run: |
           set -euo pipefail
-          npm install -g pnpm
-          git clone --depth 1 https://github.com/aeyakovenko/percolator-cli.git
+          npm install -g pnpm@9
+          git clone --depth 1 https://github.com
           cd percolator-cli
-          pnpm install --frozen-lockfile
+          pnpm install --no-frozen-lockfile
           pnpm build
           cat > dump-r4.mts << 'EOF'
           import { Connection, PublicKey } from "@solana/web3.js";
           import * as lean from "./src/lean/index.js";
 
-          const c = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
+          const c = new Connection("https://solana.com", "confirmed");
           const ser = (_: string, v: unknown) => typeof v === "bigint" ? v.toString() : v;
 
           const CTX = "9Uma1UzFPj3oV1snyR9XqGWs4pCSa36aquQBpwJbDYtJ";
