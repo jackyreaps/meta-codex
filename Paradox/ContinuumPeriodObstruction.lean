@@ -31,8 +31,8 @@ structure CoefficientRestriction where
   smallField : Type
   largeField : Type
   baseChange : smallField → largeField
-  statementHoldsOnSmall : Prop
-  statementOpenOnLarge  : Prop
+  statementHoldsOnSmall : Sort 0
+  statementOpenOnLarge  : Sort 0
   openGap : statementHoldsOnSmall ∧ ¬ statementOpenOnLarge
 
 /-- Dependence on deep external input that is not discharged inside
@@ -48,20 +48,17 @@ structure DeepInputDependency where
     or an independent combinatorial model of the lattice. -/
 structure NoCombinatorialControl where
   continuumObjects : Type
-  relations        : continuumObjects → Prop
-  generatesFinite  : Prop := False
-  effectiveBounds  : Prop := False
-  independentModel : Prop := False
+  relations        : continuumObjects → Sort 0
+  generatesFinite  : Sort 0 := False
+  effectiveBounds  : Sort 0 := False
+  independentModel : Sort 0 := False
   failure : ¬ generatesFinite ∧ ¬ effectiveBounds ∧ ¬ independentModel
-
-def NoCombinatorialControl.hasFailure (c : NoCombinatorialControl) : Prop :=
-  c.failure
 
 /-- Non-uniformity: the method does not supply a single argument that
     works uniformly across the whole intended class. -/
 structure NonUniformity where
   intendedClass : Type
-  methodApplies : intendedClass → Prop
+  methodApplies : intendedClass → Sort 0
   failsOnSome   : ∃ x, ¬ methodApplies x
 
 /-- Aggregate obstruction package. -/
@@ -75,10 +72,10 @@ structure ContinuumObstruction where
              (comb? ≠ none) ∨ (uniform? ≠ none)
 
 /-- Canonical filter predicate. -/
-def lacksFiniteControl (O : ContinuumObstruction) : Prop :=
+def lacksFiniteControl (O : ContinuumObstruction) : Sort 0 :=
   O.active ∧
   match O.comb? with
-  | some c => c.hasFailure
+  | some c => c.failure
   | none   => True
 
 /-- `cast` round-trip on arbitrary equal types. -/
@@ -126,17 +123,23 @@ private theorem no_inj_fin : ∀ (a b : Nat), b < a →
     have hval2 : (f ⟨j.val, by omega⟩).val ≠ target.val := fun hv => hy2 (Fin.ext hv)
     have hgVal : (g i).val = (g j).val := congrArg Fin.val hEq
     dsimp [g] at hgVal
-    split at hgVal <;> split at hgVal
-    · have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext hgVal
-      have hij := hinj _ _ hf
-      injection hij with hv
-      exact Fin.ext hv
-    · omega
-    · omega
-    · have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext (by omega)
-      have hij := hinj _ _ hf
-      injection hij with hv
-      exact Fin.ext hv
+    by_cases hlt1 : (f ⟨i.val, by omega⟩).val < target.val
+    · by_cases hlt2 : (f ⟨j.val, by omega⟩).val < target.val
+      · simp [hlt1, hlt2] at hgVal
+        have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext hgVal
+        have hij := hinj _ _ hf
+        injection hij with hv
+        exact Fin.ext hv
+      · simp [hlt1, hlt2] at hgVal
+        omega
+    · by_cases hlt2 : (f ⟨j.val, by omega⟩).val < target.val
+      · simp [hlt1, hlt2] at hgVal
+        omega
+      · simp [hlt1, hlt2] at hgVal
+        have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext (by omega)
+        have hij := hinj _ _ hf
+        injection hij with hv
+        exact Fin.ext hv
 
 /-- `Fin (n + 1)` determines `n` uniquely. -/
 private theorem fin_succ_inj (n m : Nat) (h : Fin (n + 1) = Fin (m + 1)) : n = m := by
@@ -165,13 +168,13 @@ theorem continuum_orbit_underdetermined :
   exact hne (fin_succ_inj n m hEq)
 
 /-- Diagonalization: any finite list of predicates on `Nat` misses at least one. -/
-private def diag (gens : List (Nat → Prop)) (n : Nat) : Prop :=
+private def diag (gens : List (Nat → Sort 0)) (n : Nat) : Sort 0 :=
   match gens[n]? with
   | some g => ¬ g n
   | none   => True
 
-private theorem mem_exists_getElem? (g : Nat → Prop) :
-    ∀ (gens : List (Nat → Prop)), g ∈ gens → ∃ n : Nat, gens[n]? = some g
+private theorem mem_exists_getElem? (g : Nat → Sort 0) :
+    ∀ (gens : List (Nat → Sort 0)), g ∈ gens → ∃ n : Nat, gens[n]? = some g
   | [], h => by cases h
   | head :: tail, h => by
     rcases List.mem_cons.mp h with rfl | hmem
@@ -179,7 +182,7 @@ private theorem mem_exists_getElem? (g : Nat → Prop) :
     · rcases mem_exists_getElem? g tail hmem with ⟨k, hk⟩
       exact ⟨k + 1, hk⟩
 
-private theorem diag_not_in_list (gens : List (Nat → Prop)) :
+private theorem diag_not_in_list (gens : List (Nat → Sort 0)) :
     ∀ g ∈ gens, diag gens ≠ g := by
   intro g hg hEq
   rcases mem_exists_getElem? g gens hg with ⟨n, hn⟩
@@ -190,7 +193,7 @@ private theorem diag_not_in_list (gens : List (Nat → Prop)) :
     produce a finite generating list of all relations whenever `G = Nat`. -/
 theorem continuum_equality_does_not_yield_generators :
     ∀ {G MT : Type}, G = MT → (G = Nat) →
-      ¬ ∃ (gens : List (G → Prop)), ∀ (r : G → Prop), r ∈ gens := by
+      ¬ ∃ (gens : List (G → Sort 0)), ∀ (r : G → Sort 0), r ∈ gens := by
   intro G MT _ hNat ⟨gens, hGen⟩
   subst hNat
   exact diag_not_in_list gens (diag gens) (hGen (diag gens)) rfl
