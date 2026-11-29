@@ -9,3 +9,4 @@ import Paradox.TopologicalArtifact
 import Paradox.Underdetermination
 import Paradox.TemplateUnderdetermination
 import Paradox.DyadicContinuumGap
+import Paradox.ContinuumPeriodObstruction
