@@ -123,7 +123,10 @@ theorem temporal_overlay_monotone_in_lag
     · simp only [h0, ↓reduceIte]
       have hDiv : T₁.dt * 2000 / T₂.decayWindow ≤ T₂.dt * 2000 / T₂.decayWindow :=
         Nat.div_le_div_right (Nat.mul_le_mul_right 2000 hLag)
-      exact min_le_min_nat (Nat.le_refl _) (min_le_min_nat (Nat.le_refl _) hDiv)
+      have hBoost : Nat.min 2000 (T₁.dt * 2000 / T₂.decayWindow) ≤
+          Nat.min 2000 (T₂.dt * 2000 / T₂.decayWindow) :=
+        min_le_min_nat (Nat.le_refl 2000) hDiv
+      exact min_le_min_nat (Nat.le_refl 10000) (Nat.add_le_add_left hBoost (captureRateBps O))
   · simp [h]
 
 /-! ### Underdetermination & diagonalization theorems (`sorry`-free) -/
