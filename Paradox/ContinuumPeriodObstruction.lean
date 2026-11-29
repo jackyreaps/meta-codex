@@ -78,65 +78,78 @@ def lacksFiniteControl (O : ContinuumObstruction) : Prop :=
   | some c => c.failure
   | none   => True
 
-/-- Every `Fin (k + 1)` has a duplicate-free list of all `k + 1` elements. -/
-private theorem exists_nodup_fin : ∀ (k : Nat), ∃ l : List (Fin (k + 1)), l.length = k + 1 ∧ l.Nodup
-  | 0 => ⟨[⟨0, Nat.zero_lt_succ 0⟩], rfl, List.nodup_singleton _⟩
-  | k + 1 => by
-    rcases exists_nodup_fin k with ⟨l, hlen, hnodup⟩
-    refine ⟨⟨0, Nat.zero_lt_succ (k + 1)⟩ :: l.map Fin.succ, ?_, ?_⟩
-    · simp [hlen]
-    · rw [List.nodup_cons]
-      refine ⟨?_, hnodup.map (fun _ _ hxy => Fin.succ_inj.mp hxy)⟩
-      intro hmem
-      rcases List.mem_map.mp hmem with ⟨x, _, hx⟩
-      exact Fin.succ_ne_zero x hx
-
-/-- Any duplicate-free list in `Fin (k + 1)` has length at most `k + 1`. -/
-private theorem nodup_fin_length_le : ∀ (k : Nat) (l : List (Fin (k + 1))), l.Nodup → l.length ≤ k + 1
-  | 0, [], _ => by simp
-  | 0, [_], _ => by simp
-  | 0, x :: y :: _, hnodup => by
-    rw [List.nodup_cons] at hnodup
-    have hxy : x = y := Fin.ext (by omega)
-    exact False.elim (hnodup.1 (hxy ▸ List.mem_cons_self ..))
-  | k + 1, l, hnodup => by
-    let z : Fin (k + 2) := ⟨0, Nat.zero_lt_succ (k + 1)⟩
-    let l' : List (Fin (k + 1)) := (l.erase z).pmap
-      (fun (x : Fin (k + 2)) (hx : x ≠ z) =>
-        ⟨x.val - 1, by
-          have hval : x.val ≠ 0 := fun hv => hx (Fin.ext hv)
-          omega⟩)
-      (fun _ hx => List.ne_of_mem_erase hx)
-    have hnodup' : l'.Nodup := by
-      refine (hnodup.erase z).pmap ?_
-      intro x _ y _ hxy
-      injection hxy with hval
-      ext
-      have hx0 : x.val ≠ 0 := fun hv => by
-        have : x = z := Fin.ext hv
-        subst this
-        simp [z] at hval
-      have hy0 : y.val ≠ 0 := fun hv => by
-        have : y = z := Fin.ext hv
-        subst this
-        simp [z] at hval
-      omega
-    have hle := nodup_fin_length_le k l' hnodup'
-    have herase : l.length ≤ (l.erase z).length + 1 := List.length_erase_le_add_one ..
-    simp [l'] at hle
+/-- Pigeonhole on `Fin`: there is no injective map `Fin (a + 1) → Fin b` when `b ≤ a`. -/
+private theorem no_inj_fin : ∀ (a b : Nat), b ≤ a →
+    ∀ (f : Fin (a + 1) → Fin (b + 1)), ¬ (∀ i j, f i = f j → i = j)
+  | _, 0, _, f, hinj => by
+    have h01 : (⟨0, by omega⟩ : Fin 2) = ⟨1, by omega⟩ :=
+      hinj ⟨0, by omega⟩ ⟨1, by omega⟩ (Fin.ext (by omega))
+    injection h01 with hval
     omega
+  | 0, b + 1, hle, _, _ => by omega
+  | a + 1, b + 1, hle, f, hinj => by
+    let last : Fin (a + 2) := ⟨a + 1, by omega⟩
+    let target : Fin (b + 2) := f last
+    let g : Fin (a + 1) → Fin (b + 1) := fun i =>
+      let y := f ⟨i.val, by omega⟩
+      if h : y.val < target.val then
+        ⟨y.val, by omega⟩
+      else
+        ⟨y.val - 1, by
+          have hne : y ≠ target := fun heq => by
+            have hEqLast : (⟨i.val, by omega⟩ : Fin (a + 2)) = last := hinj _ _ heq
+            injection hEqLast with hval
+            omega
+          have hvalNe : y.val ≠ target.val := fun hv => hne (Fin.ext hv)
+          omega⟩
+    refine no_inj_fin a b (by omega) g ?_
+    intro i j hEq
+    have h1 : (⟨i.val, by omega⟩ : Fin (a + 2)) ≠ last := fun heq => by
+      injection heq with hv; omega
+    have h2 : (⟨j.val, by omega⟩ : Fin (a + 2)) ≠ last := fun heq => by
+      injection heq with hv; omega
+    have hy1 : f ⟨i.val, by omega⟩ ≠ target := fun heq => h1 (hinj _ _ heq)
+    have hy2 : f ⟨j.val, by omega⟩ ≠ target := fun heq => h2 (hinj _ _ heq)
+    have hval1 : (f ⟨i.val, by omega⟩).val ≠ target.val := fun hv => hy1 (Fin.ext hv)
+    have hval2 : (f ⟨j.val, by omega⟩).val ≠ target.val := fun hv => hy2 (Fin.ext hv)
+    have hgVal : (g i).val = (g j).val := congrArg Fin.val hEq
+    dsimp [g] at hgVal
+    split at hgVal <;> split at hgVal
+    · have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext hgVal
+      have hij := hinj _ _ hf
+      injection hij with hv
+      exact Fin.ext hv
+    · omega
+    · omega
+    · have hf : f ⟨i.val, by omega⟩ = f ⟨j.val, by omega⟩ := Fin.ext (by omega)
+      have hij := hinj _ _ hf
+      injection hij with hv
+      exact Fin.ext hv
 
 /-- `Fin (n + 1)` determines `n` uniquely. -/
 private theorem fin_succ_inj (n m : Nat) (h : Fin (n + 1) = Fin (m + 1)) : n = m := by
-  rcases exists_nodup_fin n with ⟨ln, hlnLen, hlnNodup⟩
-  rcases exists_nodup_fin m with ⟨lm, hlmLen, hlmNodup⟩
-  have h1 : (h ▸ ln : List (Fin (m + 1))).length ≤ m + 1 :=
-    nodup_fin_length_le m (h ▸ ln) (h ▸ hlnNodup)
-  have h2 : (h.symm ▸ lm : List (Fin (n + 1))).length ≤ n + 1 :=
-    nodup_fin_length_le n (h.symm ▸ lm) (h.symm ▸ hlmNodup)
-  have h1' : ln.length ≤ m + 1 := by cases h; exact h1
-  have h2' : lm.length ≤ n + 1 := by cases h; exact h2
-  omega
+  by_cases hnm : n = m
+  · exact hnm
+  · by_cases hlt : m < n
+    · have f : Fin (n + 1) → Fin (m + 1) := cast (congrArg (fun T => Fin (n + 1) → T) h) id
+      have hinj : ∀ i j, f i = f j → i = j := by
+        intro i j hij
+        have h' : cast h i = cast h j := hij
+        exact congrArg (cast h.symm) h' |>.trans (by simp) |>.symm.trans (by
+          have : cast h.symm (cast h i) = i := by cases h; rfl
+          exact this)
+      exact False.elim (no_inj_fin n m (by omega) f hinj)
+    · have f : Fin (m + 1) → Fin (n + 1) := cast (congrArg (fun T => Fin (m + 1) → T) h.symm) id
+      have hinj : ∀ i j, f i = f j → i = j := by
+        intro i j hij
+        have h1 : cast h.symm (cast h i) = i := by cases h; rfl
+        have h2 : cast h.symm (cast h j) = j := by cases h; rfl
+        have h3 : cast h.symm i = cast h.symm j := hij
+        have h4 : cast h (cast h.symm i) = cast h (cast h.symm j) := congrArg (cast h) h3
+        have h5 : cast h (cast h.symm i) = i := by cases h; rfl
+        have h6 : cast h (cast h.symm j) = j := by cases h; rfl
+        exact h5.symm.trans (h4.trans h6)
+      exact False.elim (no_inj_fin m n (by omega) f hinj)
 
 /-- Underdetermination model: continuum orbit data leaves infinitely many
     distinct finite lattices compatible. -/
@@ -154,22 +167,24 @@ private def diag (gens : List (Nat → Prop)) (n : Nat) : Prop :=
   | some g => ¬ g n
   | none   => True
 
+private theorem mem_exists_getElem? (g : Nat → Prop) :
+    ∀ (gens : List (Nat → Prop)), g ∈ gens → ∃ n : Nat, gens[n]? = some g
+  | [], h => by cases h
+  | head :: tail, h => by
+    rcases List.mem_cons.mp h with rfl | hmem
+    · exact ⟨0, rfl⟩
+    · rcases mem_exists_getElem? g tail hmem with ⟨k, hk⟩
+      exact ⟨k + 1, hk⟩
+
 private theorem diag_not_in_list (gens : List (Nat → Prop)) :
     ∀ g ∈ gens, diag gens ≠ g := by
   intro g hg hEq
-  have ⟨n, hn⟩ : ∃ n, gens[n]? = some g := by
-    induction gens generalizing g with
-    | nil => cases hg
-    | cons head tail ih =>
-      rcases List.mem_cons.mp hg with rfl | hmem
-      · exact ⟨0, rfl⟩
-      · rcases ih hmem with ⟨k, hk⟩
-        exact ⟨k + 1, by simpa using hk⟩
+  rcases mem_exists_getElem? g gens hg with ⟨n, hn⟩
   have hAt := congrFun hEq n
   simp [diag, hn] at hAt
 
 /-- Continuum equality of realization groups (`G = MT`) does not automatically
-    produce a finite generating list of all relations whenever `G` embeds `Nat`. -/
+    produce a finite generating list of all relations whenever `G = Nat`. -/
 theorem continuum_equality_does_not_yield_generators :
     ∀ {G MT : Type}, G = MT → (G = Nat) →
       ¬ ∃ (gens : List (G → Prop)), ∀ (r : G → Prop), r ∈ gens := by
