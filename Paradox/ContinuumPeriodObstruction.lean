@@ -69,8 +69,11 @@ structure ContinuumObstruction where
              (comb? ≠ none) ∨ (uniform? ≠ none)
 
 /-- Canonical filter predicate. -/
-def lacksFiniteControl (O : ContinuumObstruction) : Prop :=
-  And O.active (∀ c : NoCombinatorialControl, O.comb? = some c → c.failure)
+structure LacksFiniteControl (O : ContinuumObstruction) : Prop where
+  isActive    : O.active
+  combFailure : ∀ (c : NoCombinatorialControl) (_ : O.comb? = some c), c.failure
+
+abbrev lacksFiniteControl := LacksFiniteControl
 
 /-- `cast` round-trip on arbitrary equal types. -/
 private theorem cast_symm_cast (A B : Type) (hAB : A = B) (x : A) :
