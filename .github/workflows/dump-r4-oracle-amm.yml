@@ -1,0 +1,44 @@
+name: Dump Live Round 4 Multi-Market AMM Ctx & Shared LP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  dump-amm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: Clone percolator-cli and dump
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/aeyakovenko/percolator-cli.git
+          cd percolator-cli
+          pnpm install --frozen-lockfile
+          npx tsx -e '
+            import { Connection, PublicKey } from "@solana/web3.js";
+            import * as lean from "./src/lean/index.js";
+            const c = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
+            const ser = (_: string, v: unknown) => typeof v === "bigint" ? v.toString() : v;
+
+            const CTX = "9Uma1UzFPj3oV1snyR9XqGWs4pCSa36aquQBpwJbDYtJ";
+            const LP  = "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ";
+
+            const ctx = await c.getAccountInfo(new PublicKey(CTX));
+            if (!ctx) throw new Error("ctx missing");
+            console.log("=== LIVE ROUND 4 ORACLE_AMM_CTX (9Uma1Uz...) ===");
+            console.log("size=", ctx.data.length, "owner=", ctx.owner.toBase58());
+            const parseCtx = (lean as any).parseOracleAmmCtx ?? (lean as any).parsePropAmmCtx;
+            console.log(JSON.stringify(parseCtx(Buffer.from(ctx.data)), ser, 2));
+
+            const lp = await c.getAccountInfo(new PublicKey(LP));
+            if (!lp) throw new Error("lp missing");
+            console.log("=== LIVE SHARED LP PORTFOLIO (FZ2C2kHZ...) ===");
+            console.log("size=", lp.data.length, "owner=", lp.owner.toBase58());
+            console.log(JSON.stringify((lean as any).parsePortfolio(Buffer.from(lp.data)), ser, 2));
+          '
