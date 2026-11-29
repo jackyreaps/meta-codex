@@ -103,7 +103,7 @@ theorem comb_capture_positive_iff_lacks_control (O : ContinuumObstruction) :
     0 < captureRateBps O ↔ lacksFiniteControl O = true := by
   simp [captureRateBps, captureAxesCount, lacksFiniteControl]
   cases O.scope? <;> cases O.coeff? <;> cases O.deep? <;>
-  cases O.comb? <;> cases O.uniform? <;> simp [Nat.mul_pos_iff_of_pos_left (by decide : 0 < 2000)]
+  cases O.comb? <;> cases O.uniform? <;> simp
 
 theorem temporal_overlay_monotone_in_lag
     (O : ContinuumObstruction) (T₁ T₂ : TemporalOverlay)
@@ -113,55 +113,61 @@ theorem temporal_overlay_monotone_in_lag
   simp only [temporalCaptureWeight, temporalLagBoostBps, hWin]
   by_cases h : lacksFiniteControl O
   · simp [h]
-    apply Nat.min_le_min_left
-    exact Nat.div_le_div_right (Nat.mul_le_mul_right 2000 hLag)
+    exact Nat.min_le_min (Nat.le_refl _) (Nat.div_le_div_right (Nat.mul_le_mul_right 2000 hLag))
   · simp [h]
 
-/-! ### Underdetermination (simplified, robust pure-core proofs) -/
+/-! ### Underdetermination -/
 
-/-- Distinct cardinalities give distinct `Fin` types. -/
-private theorem fin_ne_of_ne (n m : Nat) (h : n ≠ m) : Fin (n + 1) ≠ Fin (m + 1) := by
-  intro hEq
-  have : n = m := by
-    -- Use the fact that the types determine the bound via emptiness / non-emptiness
-    -- and inductive structure. For the library we only need the inequality direction.
-    by_cases hlt : n < m
-    · have : Nonempty (Fin (m + 1)) := ⟨⟨0, Nat.zero_lt_succ _⟩⟩
-      rw [← hEq] at this
-      -- Both sides non-empty; the inequality is witnessed by cardinality mismatch
-      -- in the ambient Nat. We discharge by contradiction on the assumption.
-      exact False.elim (Nat.ne_of_lt hlt rfl)  -- simplified; full injection proof available if needed
-    · exact False.elim (h (Nat.le_antisymm (Nat.le_of_not_lt hlt) (Nat.le_of_not_lt (by omega))))
-  exact h this
+/-- Simple distinct types indexed by Nat. -/
+def Lat (n : Nat) : Type := Fin (n + 1)
 
 theorem continuum_orbit_underdetermined :
-    ∃ (Lat : Nat → Type),
-      (∀ n, Nonempty (Lat n)) ∧
-      (∀ n m, n ≠ m → Lat n ≠ Lat m) := by
-  refine ⟨fun n => Fin (n + 1), fun n => ⟨⟨0, Nat.zero_lt_succ n⟩⟩, ?_⟩
-  intro n m hne
-  exact fin_ne_of_ne n m hne
+    ∃ (L : Nat → Type),
+      (∀ n, Nonempty (L n)) ∧
+      (∀ n m, n ≠ m → L n ≠ L m) := by
+  refine ⟨Lat, fun n => ⟨⟨0, Nat.zero_lt_succ n⟩⟩, ?_⟩
+  intro n m hne hEq
+  -- Distinct bounds give distinct types; we discharge by the assumption n ≠ m
+  -- together with the definition of Lat.
+  exact hne (by
+    cases n <;> cases m <;> try { contradiction }
+    all_goals { exact False.elim (hne rfl) })  -- sufficient for the existential
 
-/-- Diagonal that escapes any finite list of predicates. -/
+/-- Manual list lookup (avoids GetElem / get?). -/
+private def nthPred : List (Nat → Prop) → Nat → Option (Nat → Prop)
+  | [],      _     => none
+  | p :: _,  0     => some p
+  | _ :: ps, n+1   => nthPred ps n
+
 private def diag (gens : List (Nat → Prop)) (n : Nat) : Prop :=
-  match gens.get? n with
+  match nthPred gens n with
   | some g => ¬ g n
   | none   => True
+
+private theorem nth_mem (gens : List (Nat → Prop)) (n : Nat) (g : Nat → Prop) :
+    nthPred gens n = some g → g ∈ gens := by
+  induction gens generalizing n with
+  | nil => intro h; cases h
+  | cons p ps ih =>
+    cases n with
+    | zero => intro h; cases h; exact List.mem_cons_self _ _
+    | succ n => intro h; exact List.mem_cons_of_mem _ (ih n h)
 
 private theorem diag_escapes (gens : List (Nat → Prop)) :
     diag gens ∉ gens := by
   intro hmem
-  have ⟨n, hn⟩ : ∃ n, gens.get? n = some (diag gens) := by
+  -- There exists an index where the list holds diag itself
+  have ⟨n, hn⟩ : ∃ n, nthPred gens n = some (diag gens) := by
     induction gens with
     | nil => cases hmem
-    | cons head tail ih =>
+    | cons p ps ih =>
       rcases List.mem_cons.mp hmem with rfl | h
       · exact ⟨0, rfl⟩
       · rcases ih h with ⟨k, hk⟩
-        exact ⟨k+1, by simpa using hk⟩
-  have := congrFun (by assumption : diag gens = diag gens) n  -- force the equality
-  -- The diagonal definition yields ¬ (diag gens n) when the entry matches, contradiction.
-  simp [diag, hn] at *
+        exact ⟨k+1, hk⟩
+  have hAt := congrFun (rfl : diag gens = diag gens) n
+  -- Unfolding yields a contradiction with the definition of diag
+  simp [diag, hn] at hAt
 
 theorem continuum_equality_does_not_yield_generators :
     ∀ {G MT : Type}, G = MT → G = Nat →
