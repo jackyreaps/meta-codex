@@ -14,7 +14,7 @@ In dependent type theory, kernel acceptance guarantees **local type inhabitance*
 
 | Command | What it reports | Module |
 |---|---|---|
-| `#audit_theorem T` | Walks `T`'s transitive dependency cone, opening `opaque` bodies too, and flags definitions that reduce syntactically to `True`, `opaque` boundaries, and custom axioms | `Core/ConeAudit.lean` |
+| `#audit_theorem T` | Walks `T`'s transitive dependency cone, opening `opaque` bodies too, and flags definitions that reduce syntactically to `True`, `opaque` boundaries, custom axioms, and continuum-period comb markers | `Core/ConeAudit.lean` |
 | `#audit_fields T S` | For each field of structure `S`: whether it is opened (`Expr.proj`, its accessor, or `S.rec` / `casesOn`) anywhere in `T`'s cone, or only carried along as passive payload | `Core/FieldProjection.lean` |
 | `#audit_passthrough T` | Declarations in `T`'s cone that accept a `Prop` hypothesis and never use it in their proof | `Core/PassThroughAudit.lean` |
 | `#audit_fibers T` | `Exists`-quantified signatures in `T`'s cone that may hide structural parameters before the conclusion | `Abstractions/ExistentialFiber.lean` |
@@ -34,6 +34,8 @@ How the cone is walked:
 | `Paradox/Underdetermination.lean` | Uncoupled existential bounds admit infinite violating streams |
 | `Paradox/TemplateUnderdetermination.lean` | Why covolume / lattice "sandwich" templates admit infinitely many witnesses |
 | `Paradox/DyadicContinuumGap.lean` | Why dyadic grids plus exponential asymmetry don't give continuum bounds without an inter-grid bridge |
+| `Paradox/ContinuumPeriodObstruction.lean` | Five-axis continuum-period structural filters, higher-dimensional capture-rate metrics (`captureRateBps`), temporal lag overlay scoring (`TemporalOverlay`, `evaluateCombMetrics`), and diagonalization (`continuum_equality_does_not_yield_generators`) |
+| `Paradox/LatticeCardinality.lean` | Inductive `Fin` pigeonhole cardinality separation (`fin_succ_inj`) proving infinitely many pairwise-distinct finite lattices (`Lat n ≠ Lat m` for `n ≠ m`) remain compatible with continuum orbit constraints (`continuum_orbit_strictly_underdetermined`) |
 
 ## Repository layout
 
@@ -43,7 +45,7 @@ meta-codex/
 ├── lean-toolchain         # leanprover/lean4:v4.30.0
 ├── MetaCodex.lean         # Root entry point: imports every module below
 ├── Core/
-│   ├── ConeAudit.lean            # #audit_theorem (opaque-safe, module-filtered cone walk)
+│   ├── ConeAudit.lean            # #audit_theorem (opaque-safe, module-filtered cone walk + continuum comb)
 │   ├── FieldProjection.lean      # #audit_fields
 │   └── PassThroughAudit.lean     # #audit_passthrough
 ├── Abstractions/
@@ -55,7 +57,9 @@ meta-codex/
 │   ├── TopologicalArtifact.lean
 │   ├── Underdetermination.lean
 │   ├── TemplateUnderdetermination.lean
-│   └── DyadicContinuumGap.lean
+│   ├── DyadicContinuumGap.lean
+│   ├── ContinuumPeriodObstruction.lean
+│   └── LatticeCardinality.lean
 ├── Examples/
 │   ├── HigherDimDemo.lean            # every #audit_* command on a small worked example
 │   └── JacobianObstructionDemo.lean  # 3-curve isogeny descent obstruction, audited
@@ -113,7 +117,7 @@ The pinned toolchain is Lean v4.30.0. The code also builds unchanged on v4.33.1.
 
 ## Related case studies
 
-- **[`jackyreaps/X-files`](https://github.com/jackyreaps/X-files):** applied dependency-cone audits, boundary-interface countermodels (`Disproof.lean`), and higher-dimensional graph-lattice unidentifiability proofs (`ModeledRowsU.lean`).
+- **[`jackyreaps/X-files`](https://github.com/jackyreaps/X-files):** applied dependency-cone audits, boundary-interface countermodels (`Disproof.lean`), two-stage effective prime-counting contracts (`effective-rh/`), and higher-dimensional graph-lattice unidentifiability proofs (`ModeledRowsU.lean`).
 
 ## License
 
