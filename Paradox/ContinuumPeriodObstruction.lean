@@ -118,7 +118,8 @@ theorem temporal_overlay_monotone_in_lag
     · simp only [h0, ↓reduceIte, Nat.min_def]
       have hDiv : T₁.dt * 2000 / T₂.decayWindow ≤ T₂.dt * 2000 / T₂.decayWindow :=
         Nat.div_le_div_right (Nat.mul_le_mul_right 2000 hLag)
-      split <;> split <;> split <;> split <;> omega
+      repeat' split
+      all_goals omega
   · simp [h]
 
 /-! ### Underdetermination & diagonalization theorems (`sorry`-free) -/
