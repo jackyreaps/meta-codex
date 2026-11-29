@@ -21,31 +21,38 @@ jobs:
           cd percolator-cli
           pnpm install --frozen-lockfile
           pnpm build
-          npx tsx -e '
-            import { Connection, PublicKey } from "@solana/web3.js";
-            import * as lean from "./dist/index.js";
-            const c = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
-            const ser = (_: string, v: unknown) => typeof v === "bigint" ? v.toString() : v;
+          cat > /tmp/dump-r4.mts << 'EOF'
+          import { Connection, PublicKey } from "@solana/web3.js";
+          import * as lean from "./dist/index.js";
 
-            const CTX = "9Uma1UzFPj3oV1snyR9XqGWs4pCSa36aquQBpwJbDYtJ";
-            const LP  = "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ";
+          const c = new Connection("https://api.mainnet-beta.solana.com", "confirmed");
+          const ser = (_: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v);
 
-            const ctxInfo = await c.getAccountInfo(new PublicKey(CTX));
-            if (!ctxInfo) throw new Error("ctx missing: " + CTX);
-            console.log("=== LIVE ROUND 4 ORACLE_AMM_CTX (9Uma1Uz...) ===");
-            console.log("size=", ctxInfo.data.length, "owner=", ctxInfo.owner.toBase58());
-            const parseCtx =
-              (lean as any).parseOracleAmmCtx ??
-              (lean as any).parsePropAmmCtx;
-            if (typeof parseCtx !== "function") {
-              console.log("available keys:", Object.keys(lean).filter(k => k.startsWith("parse")).join(", "));
-              throw new Error("no oracle/prop amm ctx parser");
-            }
-            console.log(JSON.stringify(parseCtx(Buffer.from(ctxInfo.data)), ser, 2));
+          const CTX = "9Uma1UzFPj3oV1snyR9XqGWs4pCSa36aquQBpwJbDYtJ";
+          const LP = "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ";
 
-            const lpInfo = await c.getAccountInfo(new PublicKey(LP));
-            if (!lpInfo) throw new Error("lp missing: " + LP);
-            console.log("=== LIVE SHARED LP PORTFOLIO (FZ2C2kHZ...) ===");
-            console.log("size=", lpInfo.data.length, "owner=", lpInfo.owner.toBase58());
-            console.log(JSON.stringify(lean.parsePortfolio(Buffer.from(lpInfo.data)), ser, 2));
-          '
+          const ctxInfo = await c.getAccountInfo(new PublicKey(CTX));
+          if (!ctxInfo) throw new Error("ctx missing: " + CTX);
+          console.log("=== LIVE ROUND 4 ORACLE_AMM_CTX (9Uma1Uz...) ===");
+          console.log("size=", ctxInfo.data.length, "owner=", ctxInfo.owner.toBase58());
+          const parseCtx =
+            (lean as any).parseOracleAmmCtx ?? (lean as any).parsePropAmmCtx;
+          if (typeof parseCtx !== "function") {
+            console.log(
+              "parse* keys:",
+              Object.keys(lean)
+                .filter((k) => k.startsWith("parse"))
+                .join(", ")
+            );
+            throw new Error("no oracle/prop amm ctx parser");
+          }
+          console.log(JSON.stringify(parseCtx(Buffer.from(ctxInfo.data)), ser, 2));
+
+          const lpInfo = await c.getAccountInfo(new PublicKey(LP));
+          if (!lpInfo) throw new Error("lp missing: " + LP);
+          console.log("=== LIVE SHARED LP PORTFOLIO (FZ2C2kHZ...) ===");
+          console.log("size=", lpInfo.data.length, "owner=", lpInfo.owner.toBase58());
+          console.log(JSON.stringify(lean.parsePortfolio(Buffer.from(lpInfo.data)), ser, 2));
+          EOF
+          # run from repo root so ./dist resolves
+          npx tsx /tmp/dump-r4.mts
