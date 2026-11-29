@@ -103,6 +103,11 @@ theorem comb_capture_positive_iff_lacks_control (O : ContinuumObstruction) :
   cases O.scope? <;> cases O.coeff? <;> cases O.deep? <;>
   cases O.comb?  <;> cases O.uniform? <;> simp
 
+private theorem min_le_min_nat {a b c d : Nat} (h1 : a ≤ c) (h2 : b ≤ d) :
+    Nat.min a b ≤ Nat.min c d := by
+  simp only [Nat.min_def]
+  split <;> split <;> omega
+
 /-- Larger temporal lag never decreases the capture weight. -/
 theorem temporal_overlay_monotone_in_lag
     (O : ContinuumObstruction) (T₁ T₂ : TemporalOverlay)
@@ -115,11 +120,10 @@ theorem temporal_overlay_monotone_in_lag
   · simp only [h, ↓reduceIte]
     by_cases h0 : T₂.decayWindow = 0
     · simp [h0]
-    · simp only [h0, ↓reduceIte, Nat.min_def]
+    · simp only [h0, ↓reduceIte]
       have hDiv : T₁.dt * 2000 / T₂.decayWindow ≤ T₂.dt * 2000 / T₂.decayWindow :=
         Nat.div_le_div_right (Nat.mul_le_mul_right 2000 hLag)
-      repeat' split
-      all_goals omega
+      exact min_le_min_nat (Nat.le_refl _) (min_le_min_nat (Nat.le_refl _) hDiv)
   · simp [h]
 
 /-! ### Underdetermination & diagonalization theorems (`sorry`-free) -/
