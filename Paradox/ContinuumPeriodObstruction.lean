@@ -70,7 +70,7 @@ structure ContinuumObstruction where
 
 /-- Canonical filter predicate. -/
 def lacksFiniteControl (O : ContinuumObstruction) : Prop :=
-  O.active ∧ ∀ c, O.comb? = some c → c.failure
+  And O.active (∀ c : NoCombinatorialControl, O.comb? = some c → c.failure)
 
 /-- `cast` round-trip on arbitrary equal types. -/
 private theorem cast_symm_cast (A B : Type) (hAB : A = B) (x : A) :
