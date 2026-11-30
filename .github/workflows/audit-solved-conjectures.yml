@@ -25,7 +25,7 @@ jobs:
           cat >> lakefile.toml << 'EOF'
           [[require]]
           name = "solved-conjectures"
-          path = "../solved-conjectures/lean"
+          path = "solved-conjectures/lean"
           EOF
 
       - name: Install elan and Lake dependencies
