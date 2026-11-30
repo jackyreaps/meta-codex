@@ -6,7 +6,7 @@ on:
       project_dir:
         description: 'Subdirectory in anthropics/formal-math to audit (e.g., lattices, vp-vnp, eth, or auto)'
         required: false
-        default: 'auto'
+        default: 'lattices'
       target_theorem:
         description: 'Optional fully-qualified theorem name (leave blank to auto-scan MainResults.lean / Solution.lean)'
         required: false
@@ -15,17 +15,24 @@ on:
 jobs:
   audit-formal-math:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - name: Checkout meta-codex
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           path: meta-codex
 
       - name: Clone anthropics/formal-math
+        env:
+          GH_TOKEN: ${{ secrets.ANTHROPIC_TOKEN }}
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/anthropics/formal-math.git target-repo
+          if [ -z "${GH_TOKEN:-}" ]; then
+            URL="https://github.com/anthropics/formal-math.git"
+          else
+            URL="https://x-access-token:${GH_TOKEN}@github.com/anthropics/formal-math.git"
+          fi
+          git clone --depth 1 "$URL" target-repo
           ls -la target-repo
 
       - name: Select target project & install matching Lean toolchain
@@ -41,6 +48,11 @@ jobs:
           else
             PROJ=$(find target-repo -maxdepth 2 -name lean-toolchain -printf '%T@ %h\n' \
                    | sort -rn | head -1 | cut -d' ' -f2- | sed 's|^target-repo/||')
+          fi
+          if [ -z "$PROJ" ] || [ ! -f "target-repo/$PROJ/lean-toolchain" ]; then
+            echo "::error::could not locate a Lean project (no lean-toolchain found)"
+            ls -la target-repo
+            exit 1
           fi
           echo "project=$PROJ" >> "$GITHUB_OUTPUT"
           echo "Selected project: $PROJ"
@@ -63,7 +75,6 @@ jobs:
           lake exe cache get || true
           lake build 2>&1 | tee build.log
 
-          # Detect target's srcDir (defaults to "." if unset)
           SRC_DIR=$(grep -oP 'srcDir\s*=\s*"\K[^"]+' lakefile.toml 2>/dev/null || echo ".")
           echo "Target srcDir: $SRC_DIR"
           mkdir -p "$SRC_DIR"
@@ -83,6 +94,7 @@ jobs:
               break
             fi
           done
+          echo "Entry module: ${ENTRY_MOD:-<none>}"
 
           {
             echo "import Core.ConeAudit"
@@ -90,7 +102,7 @@ jobs:
             echo "import Core.PassThroughAudit"
             echo "import Abstractions.ExistentialFiber"
             echo "import Abstractions.InductiveIntegrity"
-            [ -n "$ENTRY_MOD" ] && echo "import $ENTRY_MOD"
+            if [ -n "$ENTRY_MOD" ]; then echo "import $ENTRY_MOD"; fi
           } > "$SRC_DIR/RunMetaCodexAudit.lean"
 
           if [ -n "$THM" ]; then
@@ -102,10 +114,19 @@ jobs:
             } >> "$SRC_DIR/RunMetaCodexAudit.lean"
           elif [ -n "$ENTRY_MOD" ]; then
             ENTRY_FILE=""
-            [ -f "$SRC_DIR/${ENTRY_MOD}.lean" ] && ENTRY_FILE="$SRC_DIR/${ENTRY_MOD}.lean"
-            [ -z "$ENTRY_FILE" ] && [ -f "${ENTRY_MOD}.lean" ] && ENTRY_FILE="${ENTRY_MOD}.lean"
-            grep -E '^(theorem|lemma)[[:space:]]+[A-Za-z0-9_]+' "$ENTRY_FILE" \
-              | awk '{print $2}' | head -n 10 \
+            if [ -f "$SRC_DIR/${ENTRY_MOD}.lean" ]; then ENTRY_FILE="$SRC_DIR/${ENTRY_MOD}.lean"; fi
+            if [ -z "$ENTRY_FILE" ] && [ -f "${ENTRY_MOD}.lean" ]; then ENTRY_FILE="${ENTRY_MOD}.lean"; fi
+
+            # Open every namespace declared in the file (not just the first)
+            grep -oP '^\s*namespace\s+\K[A-Za-z0-9_.]+' "$ENTRY_FILE" \
+              | sort -u \
+              | while read -r ns; do
+                  echo "open $ns" >> "$SRC_DIR/RunMetaCodexAudit.lean"
+                done
+
+            # Capture theorems and lemmas regardless of attributes, modifiers, or indentation
+            grep -oP "(?:theorem|lemma)\s+\K[A-Za-z0-9_.']+" "$ENTRY_FILE" \
+              | sort -u \
               | while read -r t; do
                   echo "#audit_theorem $t"      >> "$SRC_DIR/RunMetaCodexAudit.lean"
                   echo "#audit_passthrough $t"  >> "$SRC_DIR/RunMetaCodexAudit.lean"
@@ -113,7 +134,9 @@ jobs:
                 done
           fi
 
+          echo "===== RunMetaCodexAudit.lean ====="
           cat "$SRC_DIR/RunMetaCodexAudit.lean"
+          echo "==================================="
           lake env lean "$SRC_DIR/RunMetaCodexAudit.lean" 2>&1 | tee "$GITHUB_WORKSPACE/audit_output.txt"
 
       - name: Upload audit artifacts
@@ -123,5 +146,6 @@ jobs:
           name: audit-formal-math-${{ steps.select.outputs.project }}
           path: |
             target-repo/${{ steps.select.outputs.project }}/build.log
+            target-repo/${{ steps.select.outputs.project }}/${{ steps.select.outputs.project && '' }}RunMetaCodexAudit.lean
             audit_output.txt
           if-no-files-found: warn
