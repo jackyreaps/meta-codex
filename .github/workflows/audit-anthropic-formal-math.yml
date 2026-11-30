@@ -44,9 +44,13 @@ jobs:
       - name: Build
         working-directory: meta-codex
         run: |
+          set -euo pipefail
           lake update
           lake exe cache get || true
           lake build MetaCodex Core Abstractions
+          lake build Conjectures.CoulangeonLazzariniRealLattice \
+                     Conjectures.MotzkinCompact \
+                     Conjectures.MotzkinDensity
 
       - name: Write audit file
         working-directory: meta-codex
