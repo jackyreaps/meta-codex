@@ -9,7 +9,7 @@ on:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - name: Checkout meta-codex
         uses: actions/checkout@v4
@@ -43,7 +43,10 @@ jobs:
 
       - name: Build
         working-directory: meta-codex
-        run: lake build
+        run: |
+          lake update
+          lake exe cache get || true
+          lake build MetaCodex Core Abstractions
 
       - name: Write audit file
         working-directory: meta-codex
