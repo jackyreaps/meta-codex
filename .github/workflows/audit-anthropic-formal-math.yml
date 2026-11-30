@@ -1,0 +1,127 @@
+name: Audit anthropics/formal-math with meta-codex
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_dir:
+        description: 'Subdirectory in anthropics/formal-math to audit (e.g., lattices, vp-vnp, eth, or auto)'
+        required: false
+        default: 'auto'
+      target_theorem:
+        description: 'Optional fully-qualified theorem name (leave blank to auto-scan MainResults.lean / Solution.lean)'
+        required: false
+        default: ''
+
+jobs:
+  audit-formal-math:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout meta-codex
+        uses: actions/checkout@v5
+        with:
+          path: meta-codex
+
+      - name: Clone anthropics/formal-math
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/anthropics/formal-math.git target-repo
+          ls -la target-repo
+
+      - name: Select target project & install matching Lean toolchain
+        id: select
+        env:
+          REQ: ${{ inputs.project_dir }}
+        run: |
+          set -euo pipefail
+          if [ "$REQ" != "auto" ] && [ -d "target-repo/$REQ" ]; then
+            PROJ="$REQ"
+          elif [ -d "target-repo/lattices" ]; then
+            PROJ="lattices"
+          else
+            PROJ=$(find target-repo -maxdepth 2 -name lean-toolchain -printf '%T@ %h\n' \
+                   | sort -rn | head -1 | cut -d' ' -f2- | sed 's|^target-repo/||')
+          fi
+          echo "project=$PROJ" >> "$GITHUB_OUTPUT"
+          echo "Selected project: $PROJ"
+          cat "target-repo/$PROJ/lean-toolchain"
+
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat target-repo/$PROJ/lean-toolchain)"
+
+      - name: Build target project & run meta-codex dependency-cone audit
+        env:
+          PROJ: ${{ steps.select.outputs.project }}
+          THM: ${{ inputs.target_theorem }}
+          META_DIR: ${{ github.workspace }}/meta-codex
+        run: |
+          set -euo pipefail
+          cd "target-repo/$PROJ"
+
+          lake exe cache get || true
+          lake build 2>&1 | tee build.log
+
+          # Detect target's srcDir (defaults to "." if unset)
+          SRC_DIR=$(grep -oP 'srcDir\s*=\s*"\K[^"]+' lakefile.toml 2>/dev/null || echo ".")
+          echo "Target srcDir: $SRC_DIR"
+          mkdir -p "$SRC_DIR"
+
+          for d in Core Abstractions; do
+            if [ -e "$SRC_DIR/$d" ]; then
+              echo "::error::$SRC_DIR/$d already exists in target; refusing to overwrite"
+              exit 1
+            fi
+            cp -r "$META_DIR/$d" "$SRC_DIR/$d"
+          done
+
+          ENTRY_MOD=""
+          for candidate in MainResults Solution Challenge; do
+            if [ -f "$SRC_DIR/${candidate}.lean" ] || [ -f "${candidate}.lean" ]; then
+              ENTRY_MOD="$candidate"
+              break
+            fi
+          done
+
+          {
+            echo "import Core.ConeAudit"
+            echo "import Core.FieldProjection"
+            echo "import Core.PassThroughAudit"
+            echo "import Abstractions.ExistentialFiber"
+            echo "import Abstractions.InductiveIntegrity"
+            [ -n "$ENTRY_MOD" ] && echo "import $ENTRY_MOD"
+          } > "$SRC_DIR/RunMetaCodexAudit.lean"
+
+          if [ -n "$THM" ]; then
+            {
+              echo "#audit_theorem $THM"
+              echo "#audit_passthrough $THM"
+              echo "#audit_fibers $THM"
+              echo "#audit_inductives $THM"
+            } >> "$SRC_DIR/RunMetaCodexAudit.lean"
+          elif [ -n "$ENTRY_MOD" ]; then
+            ENTRY_FILE=""
+            [ -f "$SRC_DIR/${ENTRY_MOD}.lean" ] && ENTRY_FILE="$SRC_DIR/${ENTRY_MOD}.lean"
+            [ -z "$ENTRY_FILE" ] && [ -f "${ENTRY_MOD}.lean" ] && ENTRY_FILE="${ENTRY_MOD}.lean"
+            grep -E '^(theorem|lemma)[[:space:]]+[A-Za-z0-9_]+' "$ENTRY_FILE" \
+              | awk '{print $2}' | head -n 10 \
+              | while read -r t; do
+                  echo "#audit_theorem $t"      >> "$SRC_DIR/RunMetaCodexAudit.lean"
+                  echo "#audit_passthrough $t"  >> "$SRC_DIR/RunMetaCodexAudit.lean"
+                  echo "#audit_fibers $t"       >> "$SRC_DIR/RunMetaCodexAudit.lean"
+                done
+          fi
+
+          cat "$SRC_DIR/RunMetaCodexAudit.lean"
+          lake env lean "$SRC_DIR/RunMetaCodexAudit.lean" 2>&1 | tee "$GITHUB_WORKSPACE/audit_output.txt"
+
+      - name: Upload audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-formal-math-${{ steps.select.outputs.project }}
+          path: |
+            target-repo/${{ steps.select.outputs.project }}/build.log
+            audit_output.txt
+          if-no-files-found: warn
