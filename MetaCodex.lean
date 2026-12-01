@@ -5,6 +5,7 @@ import Abstractions.ExistentialFiber
 import Abstractions.InductiveIntegrity
 import Abstractions.RecursiveTower
 import Abstractions.EffectiveDescent
+import Abstractions.SubspaceIsotropy
 import Paradox.TopologicalArtifact
 import Paradox.Underdetermination
 import Paradox.TemplateUnderdetermination
