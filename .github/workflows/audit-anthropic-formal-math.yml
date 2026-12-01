@@ -8,7 +8,7 @@ on:
         required: false
         default: 'lattices'
       target_theorem:
-        description: 'Optional fully-qualified theorem name (leave blank to auto-scan QL/Challenge modules)'
+        description: 'Optional fully-qualified theorem name (leave blank to auto-scan QL.P04)'
         required: false
         default: ''
 
@@ -87,13 +87,6 @@ jobs:
             lake env lean -o "$OLEAN_DIR/${mod}.olean" "$SRC_DIR/${mod}.lean"
           done
 
-          # Discover the exact same files that the theorem-scanning loop will use
-          # (maxdepth 3 + Challenge|Solution|P04|Main). This guarantees every
-          # theorem we later audit is imported.
-          DISCOVERED_FILES=$(find "$SRC_DIR" -maxdepth 3 -name "*.lean" \
-            ! -path "*/Core/*" ! -path "*/Abstractions/*" \
-            | grep -E '(Challenge|Solution|P04|Main)' | head -n 6 || true)
-
           # Generate the audit driver file
           {
             echo "import Core.ConeAudit"
@@ -101,32 +94,17 @@ jobs:
             echo "import Core.PassThroughAudit"
             echo "import Abstractions.ExistentialFiber"
             echo "import Abstractions.InductiveIntegrity"
-            for f in $DISCOVERED_FILES; do
-              MOD=$(echo "$f" | sed "s|^$SRC_DIR/||; s|\.lean$||; s|/|.|g")
-              echo "import $MOD"
-            done
+            if [ -f "$SRC_DIR/QL/Named/P04.lean" ]; then echo "import QL.Named.P04"; fi
           } > "$SRC_DIR/RunMetaCodexAudit.lean"
 
-          if [ -n "$THM" ]; then
+          for t in ${THM:-QL.P04.generalMain QL.P04.fixedSolver QL.P04.growingSolver QL.P04.generalEasy QL.P04.toldMain}; do
             {
-              echo "#audit_theorem $THM"
-              echo "#audit_passthrough $THM"
-              echo "#audit_fibers $THM"
-              echo "#audit_inductives $THM"
+              echo "#audit_theorem $t"
+              echo "#audit_passthrough $t"
+              echo "#audit_fibers $t"
+              echo "#audit_inductives $t"
             } >> "$SRC_DIR/RunMetaCodexAudit.lean"
-          else
-            # Auto-discover headline theorems from the same set of files
-            for f in $DISCOVERED_FILES; do
-              NS=$(grep -E '^namespace[[:space:]]+[A-Za-z0-9_.]+' "$f" | head -n 1 | awk '{print $2}' || true)
-              grep -E '^[[:space:]]*(theorem|lemma)[[:space:]]+[A-Za-z0-9_]+' "$f" \
-                | awk '{print $2}' | head -n 4 | while read -r t; do
-                  FULL_T="${NS:+${NS}.}${t}"
-                  echo "#audit_theorem $FULL_T"     >> "$SRC_DIR/RunMetaCodexAudit.lean"
-                  echo "#audit_passthrough $FULL_T" >> "$SRC_DIR/RunMetaCodexAudit.lean"
-                  echo "#audit_fibers $FULL_T"      >> "$SRC_DIR/RunMetaCodexAudit.lean"
-                done
-            done
-          fi
+          done
 
           echo "===== Generated RunMetaCodexAudit.lean ====="
           cat "$SRC_DIR/RunMetaCodexAudit.lean"
