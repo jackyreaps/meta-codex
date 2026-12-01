@@ -1,4 +1,80 @@
-- name: Build target project & run meta-codex dependency-cone audit
+name: Audit anthropic
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_dir:
+        description: 'Subdirectory in anthropics/formal-math (e.g., lattices, vp-vnp, eth)'
+        required: false
+        default: 'lattices'
+      target_theorem:
+        description: 'Optional fully-qualified theorem name (leave blank to auto-scan)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+
+jobs:
+  audit-anthropic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout meta-codex
+        uses: actions/checkout@v4
+        with:
+          path: meta-codex
+
+      - name: Clone anthropics/formal-math
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/anthropics/formal-math.git target-repo
+
+      - name: Select target project & install matching Lean toolchain
+        id: select
+        env:
+          REQ: ${{ inputs.project_dir }}
+        run: |
+          set -euo pipefail
+          # 1. Determine base directory
+          if [ "$REQ" != "auto" ] && [ -d "target-repo/$REQ" ]; then
+            BASE_DIR="target-repo/$REQ"
+          elif [ -d "target-repo/lattices" ]; then
+            BASE_DIR="target-repo/lattices"
+          else
+            # Fallback to the first directory
+            BASE_DIR="target-repo/$(ls target-repo | grep -v -E '^\.' | head -n 1)"
+          fi
+
+          # 2. Find the actual lakefile to get the real Lean project root
+          LAKEFILE=$(find "$BASE_DIR" -maxdepth 4 \( -name "lakefile.toml" -o -name "lakefile.lean" \) | head -n 1)
+          if [ -z "$LAKEFILE" ]; then
+            echo "::error::No lakefile.toml or lakefile.lean found in $BASE_DIR"
+            find "$BASE_DIR" -maxdepth 3 -type f
+            exit 1
+          fi
+          
+          PROJ=$(dirname "$LAKEFILE" | sed 's|^target-repo/||')
+          echo "project=$PROJ" >> "$GITHUB_OUTPUT"
+          echo "Selected project dir: $PROJ"
+
+          # 3. Find the toolchain file
+          TOOLCHAIN_FILE=$(find "$BASE_DIR" -maxdepth 4 -name "lean-toolchain" | head -n 1)
+          if [ -n "$TOOLCHAIN_FILE" ]; then
+            TOOLCHAIN=$(cat "$TOOLCHAIN_FILE")
+            echo "Found toolchain: $TOOLCHAIN"
+          else
+            echo "::warning::No lean-toolchain found in $BASE_DIR, defaulting to v4.35.0"
+            TOOLCHAIN="leanprover/lean4:v4.35.0"
+          fi
+
+          # 4. Install Elan and toolchain
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$
+
+          - name: Build target project & run meta-codex dependency-cone audit
         env:
           PROJ: ${{ steps.select.outputs.project }}
           THM: ${{ inputs.target_theorem }}
@@ -77,3 +153,13 @@
           # CRITICAL FIX: Add the current directory (.) to LEAN_PATH so it finds the copied files
           export LEAN_PATH=".:$LEAN_PATH"
           lake env lean "$SRC_DIR/RunMetaCodexAudit.lean" 2>&1 | tee "$GITHUB_WORKSPACE/audit_output.txt"
+
+      - name: Upload audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-anthropic-${{ steps.select.outputs.project }}
+          path: |
+            target-repo/${{ steps.select.outputs.project }}/build.log
+            audit_output.txt
+          if-no-files-found: warn
