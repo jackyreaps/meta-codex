@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       project_dir:
-        description: 'Subdirectory in anthropics/formal-math to audit (e.g., lattices, vp-vnp, eth, or auto)'
+        description: 'Subdirectory in anthropics/formal-math (e.g., lattices, vp-vnp, eth)'
         required: false
         default: 'lattices'
       target_theorem:
-        description: 'Optional fully-qualified theorem name (leave blank to auto-scan Solution.lean)'
+        description: 'Optional fully-qualified theorem name (leave blank to auto-scan)'
         required: false
         default: ''
   push:
@@ -29,7 +29,6 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/anthropics/formal-math.git target-repo
-          ls -la target-repo
 
       - name: Select target project & install matching Lean toolchain
         id: select
@@ -37,29 +36,43 @@ jobs:
           REQ: ${{ inputs.project_dir }}
         run: |
           set -euo pipefail
+          # 1. Determine base directory
           if [ "$REQ" != "auto" ] && [ -d "target-repo/$REQ" ]; then
-            PROJ="$REQ"
+            BASE_DIR="target-repo/$REQ"
           elif [ -d "target-repo/lattices" ]; then
-            PROJ="lattices"
+            BASE_DIR="target-repo/lattices"
           else
-            PROJ=$(find target-repo -maxdepth 2 -name lean-toolchain -printf '%T@ %h\n' \
-                   | sort -rn | head -1 | cut -d' ' -f2- | sed 's|^target-repo/||')
+            # Fallback to the first directory
+            BASE_DIR="target-repo/$(ls target-repo | grep -v -E '^\.' | head -n 1)"
           fi
-          
-          if [ -z "$PROJ" ] || [ ! -f "target-repo/$PROJ/lean-toolchain" ]; then
-            echo "::error::could not locate a Lean project (no lean-toolchain found)"
-            ls -la target-repo
+
+          # 2. Find the actual lakefile to get the real Lean project root
+          LAKEFILE=$(find "$BASE_DIR" -maxdepth 4 \( -name "lakefile.toml" -o -name "lakefile.lean" \) | head -n 1)
+          if [ -z "$LAKEFILE" ]; then
+            echo "::error::No lakefile.toml or lakefile.lean found in $BASE_DIR"
+            find "$BASE_DIR" -maxdepth 3 -type f
             exit 1
           fi
           
+          PROJ=$(dirname "$LAKEFILE" | sed 's|^target-repo/||')
           echo "project=$PROJ" >> "$GITHUB_OUTPUT"
-          echo "Selected project: $PROJ"
-          cat "target-repo/$PROJ/lean-toolchain"
+          echo "Selected project dir: $PROJ"
 
+          # 3. Find the toolchain file
+          TOOLCHAIN_FILE=$(find "$BASE_DIR" -maxdepth 4 -name "lean-toolchain" | head -n 1)
+          if [ -n "$TOOLCHAIN_FILE" ]; then
+            TOOLCHAIN=$(cat "$TOOLCHAIN_FILE")
+            echo "Found toolchain: $TOOLCHAIN"
+          else
+            echo "::warning::No lean-toolchain found in $BASE_DIR, defaulting to v4.35.0"
+            TOOLCHAIN="leanprover/lean4:v4.35.0"
+          fi
+
+          # 4. Install Elan and toolchain
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$(cat target-repo/$PROJ/lean-toolchain)"
+          "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
 
       - name: Build target project & run meta-codex dependency-cone audit
         env:
