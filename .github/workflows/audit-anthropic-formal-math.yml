@@ -36,14 +36,14 @@ jobs:
           REQ: ${{ inputs.project_dir }}
         run: |
           set -euo pipefail
+
           # 1. Determine base directory
-          if [ "$REQ" != "auto" ] && [ -d "target-repo/$REQ" ]; then
+          if [ -n "$REQ" ] && [ "$REQ" != "auto" ] && [ -d "target-repo/$REQ" ]; then
             BASE_DIR="target-repo/$REQ"
           elif [ -d "target-repo/lattices" ]; then
             BASE_DIR="target-repo/lattices"
           else
-            # Fallback to the first directory
-            BASE_DIR="target-repo/$(ls target-repo | grep -v -E '^\.' | head -n 1)"
+            BASE_DIR="target-repo/$(find target-repo -mindepth 1 -maxdepth 1 ! -name '.*' -type d | head -n 1 | xargs -r basename)"
           fi
 
           # 2. Find the actual lakefile to get the real Lean project root
@@ -53,7 +53,7 @@ jobs:
             find "$BASE_DIR" -maxdepth 3 -type f
             exit 1
           fi
-          
+
           PROJ=$(dirname "$LAKEFILE" | sed 's|^target-repo/||')
           echo "project=$PROJ" >> "$GITHUB_OUTPUT"
           echo "Selected project dir: $PROJ"
@@ -61,10 +61,10 @@ jobs:
           # 3. Find the toolchain file
           TOOLCHAIN_FILE=$(find "$BASE_DIR" -maxdepth 4 -name "lean-toolchain" | head -n 1)
           if [ -n "$TOOLCHAIN_FILE" ]; then
-            TOOLCHAIN=$(cat "$TOOLCHAIN_FILE")
+            TOOLCHAIN=$(tr -d '[:space:]' < "$TOOLCHAIN_FILE")
             echo "Found toolchain: $TOOLCHAIN"
           else
-            echo "::warning::No lean-toolchain found in $BASE_DIR, defaulting to v4.35.0"
+            echo "::warning::No lean-toolchain found in $BASE_DIR, defaulting to leanprover/lean4:v4.35.0"
             TOOLCHAIN="leanprover/lean4:v4.35.0"
           fi
 
@@ -72,21 +72,30 @@ jobs:
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$
+          "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
 
-          - name: Build target project & run meta-codex dependency-cone audit
+      - name: Build target project & run meta-codex dependency-cone audit
         env:
           PROJ: ${{ steps.select.outputs.project }}
           THM: ${{ inputs.target_theorem }}
           META_DIR: ${{ github.workspace }}/meta-codex
         run: |
           set -euo pipefail
-          cd "target-repo/$PROJ"
+          cd "$GITHUB_WORKSPACE/target-repo/$PROJ"
 
           lake exe cache get || true
           lake build 2>&1 | tee build.log
 
-          SRC_DIR=$(grep -oP 'srcDir\s*=\s*"\K[^"]+' lakefile.toml 2>/dev/null || echo ".")
+          SRC_DIR="."
+          if [ -f "lakefile.toml" ]; then
+            PARSED_SRC=$(grep -oP 'srcDir\s*=\s*["'\'']\K[^"'\'']+' lakefile.toml | head -n 1 || true)
+            [ -n "$PARSED_SRC" ] && SRC_DIR="$PARSED_SRC"
+          elif [ -f "lakefile.lean" ]; then
+            PARSED_SRC=$(grep -oP 'srcDir\s*:=\s*`?"?\K[^"`''\s]+' lakefile.lean | head -n 1 || true)
+            [ -n "$PARSED_SRC" ] && SRC_DIR="$PARSED_SRC"
+          fi
+
           echo "Target srcDir: $SRC_DIR"
           mkdir -p "$SRC_DIR"
 
@@ -107,6 +116,7 @@ jobs:
           done
           echo "Entry module: ${ENTRY_MOD:-<none>}"
 
+          AUDIT_FILE="$SRC_DIR/RunMetaCodexAudit.lean"
           {
             echo "import Core.ConeAudit"
             echo "import Core.FieldProjection"
@@ -114,7 +124,7 @@ jobs:
             echo "import Abstractions.ExistentialFiber"
             echo "import Abstractions.InductiveIntegrity"
             if [ -n "$ENTRY_MOD" ]; then echo "import $ENTRY_MOD"; fi
-          } > "$SRC_DIR/RunMetaCodexAudit.lean"
+          } > "$AUDIT_FILE"
 
           if [ -n "$THM" ]; then
             {
@@ -122,34 +132,38 @@ jobs:
               echo "#audit_passthrough $THM"
               echo "#audit_fibers $THM"
               echo "#audit_inductives $THM"
-            } >> "$SRC_DIR/RunMetaCodexAudit.lean"
+            } >> "$AUDIT_FILE"
           elif [ -n "$ENTRY_MOD" ]; then
             ENTRY_FILE=""
             if [ -f "$SRC_DIR/${ENTRY_MOD}.lean" ]; then ENTRY_FILE="$SRC_DIR/${ENTRY_MOD}.lean"; fi
             if [ -z "$ENTRY_FILE" ] && [ -f "${ENTRY_MOD}.lean" ]; then ENTRY_FILE="${ENTRY_MOD}.lean"; fi
 
             # Open every namespace declared in the file
-            grep -oP '^\s*namespace\s+\K[A-Za-z0-9_.]+' "$ENTRY_FILE" \
+            grep -v '^\s*--' "$ENTRY_FILE" \
+              | grep -oP '^\s*namespace\s+\K[A-Za-z0-9_.'\'']+' \
               | sort -u \
               | while read -r ns; do
-                  echo "open $ns" >> "$SRC_DIR/RunMetaCodexAudit.lean"
+                  echo "open $ns" >> "$AUDIT_FILE"
                 done
 
-            # Capture theorems and lemmas, filtering out English words
-            grep -oP "(?:theorem|lemma)\s+\K[A-Za-z0-9_.']+" "$ENTRY_FILE" \
+            # Capture theorems and lemmas, filtering out comments and Lean keywords
+            grep -v '^\s*--' "$ENTRY_FILE" \
+              | grep -oP '(?:theorem|lemma)\s+\K[A-Za-z0-9_.'\'']+' \
               | grep -v -wE 'for|of|in|with|by|at|if|then|else|match|fun|let|have|show|from|import|open|namespace|section|end|variable|def|abbrev|structure|inductive|class|instance|example' \
               | sort -u \
               | while read -r t; do
-                  echo "#audit_theorem $t"      >> "$SRC_DIR/RunMetaCodexAudit.lean"
-                  echo "#audit_passthrough $t"  >> "$SRC_DIR/RunMetaCodexAudit.lean"
-                  echo "#audit_fibers $t"       >> "$SRC_DIR/RunMetaCodexAudit.lean"
+                  echo "#audit_theorem $t"     >> "$AUDIT_FILE"
+                  echo "#audit_passthrough $t" >> "$AUDIT_FILE"
+                  echo "#audit_fibers $t"      >> "$AUDIT_FILE"
                 done
           fi
 
           echo "===== RunMetaCodexAudit.lean ====="
-          cat "$SRC_DIR/RunMetaCodexAudit.lean"
+          cat "$AUDIT_FILE"
           echo "==================================="
-          
+
+          export LEAN_PATH="$SRC_DIR:.:${LEAN_PATH:-}"
+          lake env lean "$AUDIT_FILE" 2>&1 | tee "$GITHUB_WORKSPACE/audit_output.txt"
 
       - name: Upload audit artifacts
         if: always()
