@@ -87,6 +87,8 @@ jobs:
             lake env lean -o "$OLEAN_DIR/${mod}.olean" "$SRC_DIR/${mod}.lean"
           done
 
+          P04_FILE="$SRC_DIR/QL/Named/P04.lean"
+
           # Generate the audit driver file
           {
             echo "import Core.ConeAudit"
@@ -94,17 +96,36 @@ jobs:
             echo "import Core.PassThroughAudit"
             echo "import Abstractions.ExistentialFiber"
             echo "import Abstractions.InductiveIntegrity"
-            if [ -f "$SRC_DIR/QL/Named/P04.lean" ]; then echo "import QL.Named.P04"; fi
+            if [ -f "$P04_FILE" ]; then echo "import QL.Named.P04"; fi
           } > "$SRC_DIR/RunMetaCodexAudit.lean"
 
-          for t in ${THM:-QL.P04.generalMain QL.P04.fixedSolver QL.P04.growingSolver QL.P04.generalEasy QL.P04.toldMain}; do
+          if [ -n "$THM" ]; then
             {
-              echo "#audit_theorem $t"
-              echo "#audit_passthrough $t"
-              echo "#audit_fibers $t"
-              echo "#audit_inductives $t"
+              echo "#audit_theorem $THM"
+              echo "#audit_passthrough $THM"
+              echo "#audit_fibers $THM"
+              echo "#audit_inductives $THM"
             } >> "$SRC_DIR/RunMetaCodexAudit.lean"
-          done
+          elif [ -f "$P04_FILE" ]; then
+            # Dynamically extract the actual namespace from the file to avoid 'Unknown constant'
+            P04_NS=$(grep -oP '^\s*namespace\s+\K[A-Za-z0-9_.]+' "$P04_FILE" | head -n 1 || true)
+            PREFIX="${P04_NS:+${P04_NS}.}"
+            echo "::notice::Found namespace prefix: $PREFIX"
+            for t in generalMain fixedSolver growingSolver generalEasy toldMain; do
+              echo "#audit_theorem ${PREFIX}${t}"      >> "$SRC_DIR/RunMetaCodexAudit.lean"
+              echo "#audit_passthrough ${PREFIX}${t}"  >> "$SRC_DIR/RunMetaCodexAudit.lean"
+              echo "#audit_fibers ${PREFIX}${t}"       >> "$SRC_DIR/RunMetaCodexAudit.lean"
+              echo "#audit_inductives ${PREFIX}${t}"   >> "$SRC_DIR/RunMetaCodexAudit.lean"
+            done
+          else
+            # Fallback if P04 file isn't found
+            for t in QL.P04.generalMain QL.P04.fixedSolver QL.P04.growingSolver QL.P04.generalEasy QL.P04.toldMain; do
+              echo "#audit_theorem $t"      >> "$SRC_DIR/RunMetaCodexAudit.lean"
+              echo "#audit_passthrough $t"  >> "$SRC_DIR/RunMetaCodexAudit.lean"
+              echo "#audit_fibers $t"       >> "$SRC_DIR/RunMetaCodexAudit.lean"
+              echo "#audit_inductives $t"   >> "$SRC_DIR/RunMetaCodexAudit.lean"
+            done
+          fi
 
           echo "===== Generated RunMetaCodexAudit.lean ====="
           cat "$SRC_DIR/RunMetaCodexAudit.lean"
