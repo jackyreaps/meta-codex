@@ -1,4 +1,4 @@
-name: Audit solved-conjectures
+name: Audit solved-conjectures (Lean 4.35.0)
 
 on:
   workflow_dispatch:
@@ -21,6 +21,7 @@ jobs:
         with:
           repository: 1337isnot1337/solved-conjectures
           path: meta-codex/solved-conjectures
+          fetch-depth: 1
 
       - name: Pin toolchain to v4.35.0
         run: echo "leanprover/lean4:v4.35.0" > meta-codex/lean-toolchain
