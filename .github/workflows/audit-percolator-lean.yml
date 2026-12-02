@@ -61,13 +61,17 @@ jobs:
           cp "$META_DIR/Core/"*.lean Core/
           cp "$META_DIR/Abstractions/"*.lean Abstractions/
 
-          # Abstractions first (ToeplitzOperator is imported by Core/ToeplitzAudit)
-          for m in Abstractions/ToeplitzOperator \
-                   Abstractions/ExistentialFiber \
-                   Abstractions/InductiveIntegrity \
-                   Core/ConeAudit \
+          # Topological order from the actual import graph:
+          # Core/ConeAudit, Core/FieldProjection, Core/PassThroughAudit,
+          # Abstractions/ToeplitzOperator, Abstractions/InductiveIntegrity first;
+          # Abstractions/ExistentialFiber (imports Core.FieldProjection) and
+          # Core/ToeplitzAudit (imports Abstractions.ToeplitzOperator) last.
+          for m in Core/ConeAudit \
                    Core/FieldProjection \
                    Core/PassThroughAudit \
+                   Abstractions/ToeplitzOperator \
+                   Abstractions/InductiveIntegrity \
+                   Abstractions/ExistentialFiber \
                    Core/ToeplitzAudit; do
             lake env lean -o "$OLEAN_DIR/${m}.olean" "${m}.lean"
           done
