@@ -18,28 +18,32 @@ jobs:
         with:
           path: meta-codex
 
-      - name: Clone aeyakovenko/percolator-lean
+      - name: Clone percolator-lean and its lean-svm path dependency
         run: |
           set -euo pipefail
-          OWNER="aeyakovenko"
-          REPO="percolator-lean"
-          git clone --depth 1 "https://github.com/${OWNER}/${REPO}.git" target-repo
+          # percolator-lean expects ../lean-svm relative to itself
+          git clone --depth 1 https://github.com/aeyakovenko/lean-svm.git lean-svm
+          git clone --depth 1 https://github.com/aeyakovenko/percolator-lean.git target-repo
+          echo "=== lean-toolchain (percolator-lean) ==="
           cat target-repo/lean-toolchain
+          echo "=== directory layout ==="
+          ls -la
+          ls -la target-repo/..
 
       - name: Install matching Lean toolchain
         run: |
           set -euo pipefail
-          HOST="raw.githubusercontent.com"
-          REPO_PATH="leanprover/elan/master/elan-init.sh"
-          curl -sSf "https://${HOST}/${REPO_PATH}" | sh -s -- -y --default-toolchain none
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat target-repo/lean-toolchain)"
 
       - name: Cache Lake build artifacts
         uses: actions/cache@v4
         with:
-          path: target-repo/.lake/build
-          key: lake-${{ runner.os }}-percolator-${{ hashFiles('target-repo/lake-manifest.json') }}
+          path: |
+            target-repo/.lake/build
+            lean-svm/.lake/build
+          key: lake-${{ runner.os }}-percolator-${{ hashFiles('target-repo/lake-manifest.json', 'target-repo/lakefile.toml') }}
 
       - name: Build percolator-lean & run meta-codex audit
         env:
@@ -49,6 +53,7 @@ jobs:
           set -euo pipefail
           cd target-repo
 
+          # Do NOT run `lake update` — it can rewrite lake-manifest.json and break the pinned lean-svm dep
           lake build 2>&1 | tee ../build.log
 
           OLEAN_DIR=".lake/build/lib/lean"
@@ -84,7 +89,7 @@ jobs:
               echo "#audit_inductives $t"  >> RunMetaCodexAudit.lean
             done
           else
-            # Discover the final theorem in each of the 6 headline Verify modules automatically
+            # Discover the final theorem in each of the 6 headline modules
             for f in Percolator/Verify/T1Conservation.lean \
                      Percolator/Verify/T2OutflowAuth.lean \
                      Percolator/Verify/T3NonSigner.lean \
