@@ -61,8 +61,19 @@ jobs:
           cp "$META_DIR/Core/"*.lean Core/
           cp "$META_DIR/Abstractions/"*.lean Abstractions/
 
-          for m in Core/ConeAudit Core/FieldProjection Core/PassThroughAudit Core/ToeplitzAudit \
-                   Abstractions/ExistentialFiber Abstractions/InductiveIntegrity Abstractions/ToeplitzOperator; do
+run: |
+          set -euo pipefail
+          cd target-repo
+
+          lake build 2>&1 | tee ../build.log
+
+          OLEAN_DIR=".lake/build/lib/lean"
+          mkdir -p Core Abstractions "$OLEAN_DIR/Core" "$OLEAN_DIR/Abstractions"
+          cp "$META_DIR/Core/"*.lean Core/
+          cp "$META_DIR/Abstractions/"*.lean Abstractions/
+
+          for m in Abstractions/ToeplitzOperator Abstractions/ExistentialFiber Abstractions/InductiveIntegrity \
+                   Core/ConeAudit Core/FieldProjection Core/PassThroughAudit Core/ToeplitzAudit; do
             lake env lean -o "$OLEAN_DIR/${m}.olean" "${m}.lean"
           done
 
