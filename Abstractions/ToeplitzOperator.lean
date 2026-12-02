@@ -4,6 +4,10 @@
   Zero-dependency Lean 4 core formalization of Toeplitz & Circulant
   operator structures, 2n × 2n circulant embedding, spectral envelope
   bounds, and finite-sample concentration interfaces.
+
+  Separates deterministic shift/circulant algebra from non-effective
+  probabilistic tail existentials so `meta-codex` can audit whether
+  lattice spectral bounds carry explicit finite-sample witnesses.
 -/
 import Init.Omega
 
@@ -25,7 +29,7 @@ structure CirculantSymbol (m : Nat) [NeZero m] where
 
 /-- Cyclic index difference `(i - j) mod m` on `Fin m`. -/
 def cyclicDiff {m : Nat} [NeZero m] (i j : Fin m) : Fin m :=
-  ⟨(i.val + (m - j.val % m)) % m, Nat.mod_lt _ (NeZero.pos m)⟩
+  ⟨(i.val + (m - j.val % m)) % m, Nat.mod_lt _ (Nat.pos_of_ne_zero (NeZero.out))⟩
 
 /-- Entry `(i, j)` of the circulant matrix `C(gen)`. -/
 def CirculantSymbol.entry {m : Nat} [NeZero m] (C : CirculantSymbol m) (i j : Fin m) : Int :=
@@ -59,11 +63,9 @@ def topLeftIdx {n : Nat} (i : Fin n) : Fin (2 * n) :=
 theorem toeplitz_embeds_in_2n_circulant {n : Nat} [NeZero n]
     (T : ToeplitzSymbol n) (i j : Fin n) :
     (embedToeplitzInCirculant T).entry (topLeftIdx i) (topLeftIdx j) = T.entry i j := by
-  have hn : 0 < n := NeZero.pos n
   have hi : i.val < n := i.isLt
   have hj : j.val < n := j.isLt
-  simp only [CirculantSymbol.entry, embedToeplitzInCirculant, topLeftIdx, ToeplitzSymbol.entry,
-    cyclicDiff]
+  simp only [CirculantSymbol.entry, embedToeplitzInCirculant, topLeftIdx, ToeplitzSymbol.entry, cyclicDiff]
   have hjMod : j.val % (2 * n) = j.val := Nat.mod_eq_of_lt (by omega)
   by_cases hle : j.val ≤ i.val
   · have hmod : (i.val + (2 * n - j.val % (2 * n))) % (2 * n) = i.val - j.val := by
@@ -71,15 +73,23 @@ theorem toeplitz_embeds_in_2n_circulant {n : Nat} [NeZero n]
       have h1 : i.val + (2 * n - j.val) = 2 * n + (i.val - j.val) := by omega
       rw [h1, Nat.add_mod_left]
       exact Nat.mod_eq_of_lt (by omega)
-    have hlt : (i.val + (2 * n - j.val % (2 * n))) % (2 * n) < n := by omega
+    have hlt : (i.val + (2 * n - j.val % (2 * n))) % (2 * n) < n := by
+      rw [hmod]
+      omega
     simp only [hlt, ↓reduceIte]
+    rw [hmod]
     congr 1
     omega
   · have hmod : (i.val + (2 * n - j.val % (2 * n))) % (2 * n) = 2 * n + i.val - j.val := by
       rw [hjMod]
+      have h1 : i.val + (2 * n - j.val) = 2 * n + i.val - j.val := by omega
+      rw [h1]
       exact Nat.mod_eq_of_lt (by omega)
-    have hnlt : ¬ ((i.val + (2 * n - j.val % (2 * n))) % (2 * n) < n) := by omega
+    have hnlt : ¬ ((i.val + (2 * n - j.val % (2 * n))) % (2 * n) < n) := by
+      rw [hmod]
+      omega
     simp only [hnlt, ↓reduceIte]
+    rw [hmod]
     congr 1
     omega
 
