@@ -1,5 +1,5 @@
-import MetaCodex
 import Core.ConeAudit
+import Abstractions.ToeplitzOperator
 
 open Lean Elab Command
 
@@ -35,6 +35,6 @@ elab "#audit_toeplitz " t:ident : command => do
   else if hasNormThm then
     logWarning m!"[OPAQUE BOUNDARY] {name} references the norm transfer theorem but lacks the full certificate structure."
   else
-    logInfo m!"[CLEAN] {name} does not reference Toeplitz scaffolding."
+    logInfo m![msg] {name} does not reference Toeplitz scaffolding."
 
 end MetaCodex.Core
