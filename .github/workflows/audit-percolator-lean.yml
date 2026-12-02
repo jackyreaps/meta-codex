@@ -1,0 +1,122 @@
+name: Audit aeyakovenko/percolator-lean with meta-codex
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_theorem:
+        description: 'Optional space-separated theorem names (leave blank to audit the 6 headline Verify theorems)'
+        required: false
+        default: ''
+
+jobs:
+  audit-percolator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout meta-codex
+        uses: actions/checkout@v4
+        with:
+          path: meta-codex
+
+      - name: Clone aeyakovenko/percolator-lean
+        run: |
+          set -euo pipefail
+          OWNER="aeyakovenko"
+          REPO="percolator-lean"
+          git clone --depth 1 "https://github.com/${OWNER}/${REPO}.git" target-repo
+          cat target-repo/lean-toolchain
+
+      - name: Install matching Lean toolchain
+        run: |
+          set -euo pipefail
+          HOST="raw.githubusercontent.com"
+          REPO_PATH="leanprover/elan/master/elan-init.sh"
+          curl -sSf "https://${HOST}/${REPO_PATH}" | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat target-repo/lean-toolchain)"
+
+      - name: Cache Lake build artifacts
+        uses: actions/cache@v4
+        with:
+          path: target-repo/.lake/build
+          key: lake-${{ runner.os }}-percolator-${{ hashFiles('target-repo/lake-manifest.json') }}
+
+      - name: Build percolator-lean & run meta-codex audit
+        env:
+          THM: ${{ inputs.target_theorem }}
+          META_DIR: ${{ github.workspace }}/meta-codex
+        run: |
+          set -euo pipefail
+          cd target-repo
+
+          lake build 2>&1 | tee ../build.log
+
+          OLEAN_DIR=".lake/build/lib/lean"
+          mkdir -p Core Abstractions "$OLEAN_DIR/Core" "$OLEAN_DIR/Abstractions"
+          cp "$META_DIR/Core/"*.lean Core/
+          cp "$META_DIR/Abstractions/"*.lean Abstractions/
+
+          for m in Core/ConeAudit Core/FieldProjection Core/PassThroughAudit Core/ToeplitzAudit \
+                   Abstractions/ExistentialFiber Abstractions/InductiveIntegrity Abstractions/ToeplitzOperator; do
+            lake env lean -o "$OLEAN_DIR/${m}.olean" "${m}.lean"
+          done
+
+          cat > RunMetaCodexAudit.lean << 'EOF'
+          import Core.ConeAudit
+          import Core.FieldProjection
+          import Core.PassThroughAudit
+          import Core.ToeplitzAudit
+          import Abstractions.ExistentialFiber
+          import Abstractions.InductiveIntegrity
+          import Percolator.Verify.T1Conservation
+          import Percolator.Verify.T2OutflowAuth
+          import Percolator.Verify.T3NonSigner
+          import Percolator.Verify.T7BlackoutAndT8AmmEdge
+          import Percolator.Verify.Composition
+          import Percolator.UnusedFieldProofs
+          EOF
+
+          if [ -n "$THM" ]; then
+            for t in $THM; do
+              echo "#audit_theorem $t"     >> RunMetaCodexAudit.lean
+              echo "#audit_passthrough $t" >> RunMetaCodexAudit.lean
+              echo "#audit_fibers $t"      >> RunMetaCodexAudit.lean
+              echo "#audit_inductives $t"  >> RunMetaCodexAudit.lean
+            done
+          else
+            # Discover the final theorem in each of the 6 headline Verify modules automatically
+            for f in Percolator/Verify/T1Conservation.lean \
+                     Percolator/Verify/T2OutflowAuth.lean \
+                     Percolator/Verify/T3NonSigner.lean \
+                     Percolator/Verify/T7BlackoutAndT8AmmEdge.lean \
+                     Percolator/Verify/Composition.lean \
+                     Percolator/UnusedFieldProofs.lean; do
+              if [ -f "$f" ]; then
+                NS=$(grep -E '^namespace[[:space:]]+[A-Za-z0-9_.]+' "$f" | head -n 1 | awk '{print $2}' || true)
+                LAST_T=$(grep -E '^[[:space:]]*theorem[[:space:]]+[A-Za-z0-9_]+' "$f" | awk '{print $2}' | tail -n 1 || true)
+                if [ -n "$LAST_T" ]; then
+                  FULL_T="${NS:+${NS}.}${LAST_T}"
+                  echo "#audit_theorem $FULL_T"     >> RunMetaCodexAudit.lean
+                  echo "#audit_passthrough $FULL_T" >> RunMetaCodexAudit.lean
+                  echo "#audit_fibers $FULL_T"      >> RunMetaCodexAudit.lean
+                  echo "#audit_inductives $FULL_T"  >> RunMetaCodexAudit.lean
+                fi
+              fi
+            done
+          fi
+
+          echo "===== RunMetaCodexAudit.lean ====="
+          cat RunMetaCodexAudit.lean
+          echo "=================================="
+          lake env lean RunMetaCodexAudit.lean 2>&1 | tee ../audit_output.txt
+
+      - name: Upload audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-percolator-lean
+          path: |
+            build.log
+            audit_output.txt
+            target-repo/RunMetaCodexAudit.lean
+          if-no-files-found: warn
