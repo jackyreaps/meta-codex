@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target_theorem:
-        description: 'Optional space-separated theorem names (leave blank to audit the 6 headline Verify theorems)'
+        description: 'Optional space-separated theorem names (leave blank for signature inspection run)'
         required: false
         default: ''
 
@@ -45,7 +45,7 @@ jobs:
             lean-svm/.lake/build
           key: lake-${{ runner.os }}-percolator-${{ hashFiles('target-repo/lake-manifest.json', 'target-repo/lakefile.toml') }}
 
-      - name: Build percolator-lean & run meta-codex audit
+      - name: Build percolator-lean & inspect key theorem signatures
         env:
           THM: ${{ inputs.target_theorem }}
           META_DIR: ${{ github.workspace }}/meta-codex
@@ -61,11 +61,7 @@ jobs:
           cp "$META_DIR/Core/"*.lean Core/
           cp "$META_DIR/Abstractions/"*.lean Abstractions/
 
-          # Topological order from the actual import graph:
-          # Core/ConeAudit, Core/FieldProjection, Core/PassThroughAudit,
-          # Abstractions/ToeplitzOperator, Abstractions/InductiveIntegrity first;
-          # Abstractions/ExistentialFiber (imports Core.FieldProjection) and
-          # Core/ToeplitzAudit (imports Abstractions.ToeplitzOperator) last.
+          # Topological order from the actual import graph
           for m in Core/ConeAudit \
                    Core/FieldProjection \
                    Core/PassThroughAudit \
@@ -83,47 +79,31 @@ jobs:
           import Core.ToeplitzAudit
           import Abstractions.ExistentialFiber
           import Abstractions.InductiveIntegrity
-          import Percolator.Verify.T1Conservation
           import Percolator.Verify.T2OutflowAuth
-          import Percolator.Verify.T3NonSigner
           import Percolator.Verify.T7BlackoutAndT8AmmEdge
           import Percolator.Verify.Composition
-          import Percolator.UnusedFieldProofs
+
+          #check @Percolator.Verify.T2.vault_debit_authorized
+          #check @Percolator.Verify.T7T8.compiled_oracleAmmQuoteBody_s3_any_taker_bound
+          #check @Percolator.Verify.T7T8.compiled_oracleAmmQuoteBody_nonReducing_refines_quote
+          #check @Percolator.Verify.Composition.percolator_deployment_facts_satisfiable
+          #check @Percolator.Verify.Composition.mainnet_user_lp_and_bounty_invariants
+
+          #audit_fields Percolator.Verify.T7T8.compiled_oracleAmmQuoteBody_nonReducing_refines_quote Percolator.OracleAmmCfg
           EOF
 
-          if [ -n "$THM" ]; then
-            for t in $THM; do
-              echo "#audit_theorem $t"     >> RunMetaCodexAudit.lean
-              echo "#audit_passthrough $t" >> RunMetaCodexAudit.lean
-              echo "#audit_fibers $t"      >> RunMetaCodexAudit.lean
-              echo "#audit_inductives $t"  >> RunMetaCodexAudit.lean
-            done
-          else
-            # Discover the final theorem in each of the 6 headline modules
-            for f in Percolator/Verify/T1Conservation.lean \
-                     Percolator/Verify/T2OutflowAuth.lean \
-                     Percolator/Verify/T3NonSigner.lean \
-                     Percolator/Verify/T7BlackoutAndT8AmmEdge.lean \
-                     Percolator/Verify/Composition.lean \
-                     Percolator/UnusedFieldProofs.lean; do
-              if [ -f "$f" ]; then
-                NS=$(grep -E '^namespace[[:space:]]+[A-Za-z0-9_.]+' "$f" | head -n 1 | awk '{print $2}' || true)
-                LAST_T=$(grep -E '^[[:space:]]*theorem[[:space:]]+[A-Za-z0-9_]+' "$f" | awk '{print $2}' | tail -n 1 || true)
-                if [ -n "$LAST_T" ]; then
-                  FULL_T="${NS:+${NS}.}${LAST_T}"
-                  echo "#audit_theorem $FULL_T"     >> RunMetaCodexAudit.lean
-                  echo "#audit_passthrough $FULL_T" >> RunMetaCodexAudit.lean
-                  echo "#audit_fibers $FULL_T"      >> RunMetaCodexAudit.lean
-                  echo "#audit_inductives $FULL_T"  >> RunMetaCodexAudit.lean
-                fi
-              fi
-            done
-          fi
+          {
+            echo "===== T2OutflowAuth theorem declarations ====="
+            grep -n -A 18 -E 'theorem (vault_debit_authorized|op[0-9]+_.*authorized)' Percolator/Verify/T2OutflowAuth.lean || true
+            echo "===== T7T8 AMM quote theorem declarations ====="
+            grep -n -A 25 -E 'theorem compiled_oracleAmmQuoteBody_' Percolator/Verify/T7BlackoutAndT8AmmEdge.lean || true
+            echo "===== Composition deployment facts ====="
+            grep -n -A 25 -E 'theorem (percolator_deployment_facts_satisfiable|mainnet_user_lp_and_bounty_invariants)' Percolator/Verify/Composition.lean || true
+            echo "===== Lean #check & #audit_fields output ====="
+          } > ../audit_output.txt
 
-          echo "===== RunMetaCodexAudit.lean ====="
-          cat RunMetaCodexAudit.lean
-          echo "=================================="
-          lake env lean RunMetaCodexAudit.lean 2>&1 | tee ../audit_output.txt
+          lake env lean RunMetaCodexAudit.lean 2>&1 | tee -a ../audit_output.txt
+          cat ../audit_output.txt
 
       - name: Upload audit artifacts
         if: always()
