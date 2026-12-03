@@ -6,8 +6,9 @@ import Core.ConeAudit
 
 Provides `#audit_fields <theoremName> <StructureName>`, walking `<theoremName>`'s
 transitive dependency cone to count how many declarations directly project each
-field of `<StructureName>` (`Expr.proj` or projection accessor), while reporting
-whole-structure eliminators (`rec` / `casesOn` / `recOn`) separately.
+field of `<StructureName>` (`Expr.proj` or projection accessor), reporting both
+total declarations and named-only declarations (excluding `_proof_N`, `match_N`,
+`_private`, etc.) alongside whole-structure eliminators (`rec` / `casesOn` / `recOn`).
 -/
 
 namespace MetaCodex.Core
@@ -35,6 +36,20 @@ def collectActiveCone (env : Environment) (root : Name) : Array Name := Id.run d
         (match cinfo.value? (allowOpaque := true) with | some v => v.getUsedConstants.toList | none => [])
       queue := queue ++ deps.eraseDups
   return ordered
+
+/-- Returns `true` when `n` is a user-named declaration rather than an auto-generated
+    Lean helper (`_private`, `_proof_N`, `match_N`, `_cstage`, `_sunfold`, `_unary`, etc.). -/
+private def isUserNamedDecl (n : Name) : Bool :=
+  let s := n.toString
+  !n.isInternalDetail &&
+  !s.startsWith "_private." &&
+  (s.splitOn ".").all fun part =>
+    !part.startsWith "_proof_" &&
+    !part.startsWith "match_" &&
+    !part.startsWith "_cstage" &&
+    !part.startsWith "_sunfold" &&
+    !part.startsWith "_unary" &&
+    !part.startsWith "_mutual"
 
 private partial def scanExprForStruct (structName : Name) (recNames : List Name)
     (projConstMap : Std.HashMap Name Nat) :
@@ -72,8 +87,8 @@ private partial def scanExprForStruct (structName : Name) (recNames : List Name)
     | _ => pure ()
 
 /-- `#audit_fields <theoremName> <StructureName>` reports for each field of `<StructureName>`
-    how many declarations in `<theoremName>`'s active cone directly project it (`Expr.proj` or
-    accessor), plus a separate count of declarations invoking `rec` / `casesOn` / `recOn`. -/
+    both total and named-only counts of declarations in `<theoremName>`'s active cone that
+    directly project it (`Expr.proj` or accessor), plus separate counts for `rec`/`casesOn`. -/
 elab "#audit_fields " thmId:ident structId:ident : command => do
   let thmName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo thmId
   let structName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo structId
@@ -86,29 +101,40 @@ elab "#audit_fields " thmId:ident structId:ident : command => do
   let recNames := [structName ++ `rec, structName ++ `casesOn, structName ++ `recOn]
   let cone := collectActiveCone env thmName
 
-  let mut fieldDeclCounts : Array Nat := Array.replicate sinfo.fieldNames.size 0
-  let mut recDeclCount : Nat := 0
+  let mut allCounts : Array Nat := Array.replicate sinfo.fieldNames.size 0
+  let mut namedCounts : Array Nat := Array.replicate sinfo.fieldNames.size 0
+  let mut allRecCount : Nat := 0
+  let mut namedRecCount : Nat := 0
+  let mut namedConeSize : Nat := 0
 
   for c in cone do
+    let isNamed := isUserNamedDecl c
+    if isNamed then
+      namedConeSize := namedConeSize + 1
     if let some cinfo := env.find? c then
       let (_, (_, localOpened, localRec)) := (do
         scanExprForStruct structName recNames projConstMap cinfo.type
         if let some v := cinfo.value? (allowOpaque := true) then
           scanExprForStruct structName recNames projConstMap v).run ({}, {}, false)
       if localRec then
-        recDeclCount := recDeclCount + 1
+        allRecCount := allRecCount + 1
+        if isNamed then
+          namedRecCount := namedRecCount + 1
       for idx in localOpened do
-        if idx < fieldDeclCounts.size then
-          fieldDeclCounts := fieldDeclCounts.set! idx (fieldDeclCounts[idx]! + 1)
+        if idx < allCounts.size then
+          allCounts := allCounts.set! idx (allCounts[idx]! + 1)
+          if isNamed then
+            namedCounts := namedCounts.set! idx (namedCounts[idx]! + 1)
 
-  logInfo m!"=== Field Projection Audit: `{thmName}` on `{structName}` ({cone.size} active declarations) ==="
-  logInfo m!"  [ELIMINATORS] `{structName}.rec` / `casesOn` / `recOn`: {recDeclCount} declaration(s)"
+  logInfo m!"=== Field Projection Audit: `{thmName}` on `{structName}` ({cone.size} total / {namedConeSize} named active declarations) ==="
+  logInfo m!"  [ELIMINATORS] `{structName}.rec` / `casesOn` / `recOn`: {allRecCount} total / {namedRecCount} named"
   for i in [:sinfo.fieldNames.size] do
     let fname := sinfo.fieldNames[i]!
-    let cnt := fieldDeclCounts[i]!
-    if cnt > 0 then
-      logInfo m!"  [OPENED]   {structName}.{fname} — {cnt} declaration(s)"
+    let aCnt := allCounts[i]!
+    let nCnt := namedCounts[i]!
+    if aCnt > 0 then
+      logInfo m!"  [OPENED]   {structName}.{fname} — {aCnt} total / {nCnt} named"
     else
-      logWarning m!"  [UNOPENED] {structName}.{fname} — 0 declarations (carried in cone but never directly projected)"
+      logWarning m!"  [UNOPENED] {structName}.{fname} — 0 total / 0 named (carried in cone but never directly projected)"
 
 end MetaCodex.Core
