@@ -5,9 +5,9 @@ import Core.ConeAudit
 # FieldProjection: Structure Field Opening & Passive Transport Audit
 
 Provides `#audit_fields <theoremName> <StructureName>`, walking `<theoremName>`'s
-transitive dependency cone to check whether each field of `<StructureName>` is
-actually projected (`Expr.proj`) or eliminated (`casesOn` / `rec`), rather than
-merely carried along as passive type-level payload.
+transitive dependency cone to count how many declarations directly project each
+field of `<StructureName>` (`Expr.proj` or projection accessor), while reporting
+whole-structure eliminators (`rec` / `casesOn` / `recOn`) separately.
 -/
 
 namespace MetaCodex.Core
@@ -71,8 +71,9 @@ private partial def scanExprForStruct (structName : Name) (recNames : List Name)
       scanExprForStruct structName recNames projConstMap inner
     | _ => pure ()
 
-/-- `#audit_fields <theoremName> <StructureName>` reports whether each field of `<StructureName>`
-    is projected or eliminated anywhere in `<theoremName>`'s transitive cone. -/
+/-- `#audit_fields <theoremName> <StructureName>` reports for each field of `<StructureName>`
+    how many declarations in `<theoremName>`'s active cone directly project it (`Expr.proj` or
+    accessor), plus a separate count of declarations invoking `rec` / `casesOn` / `recOn`. -/
 elab "#audit_fields " thmId:ident structId:ident : command => do
   let thmName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo thmId
   let structName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo structId
@@ -84,23 +85,30 @@ elab "#audit_fields " thmId:ident structId:ident : command => do
     projConstMap := projConstMap.insert (structName ++ sinfo.fieldNames[i]!) i
   let recNames := [structName ++ `rec, structName ++ `casesOn, structName ++ `recOn]
   let cone := collectActiveCone env thmName
-  let mut exprState : ExprSet × Std.HashSet Nat × Bool := ({}, {}, false)
+
+  let mut fieldDeclCounts : Array Nat := Array.replicate sinfo.fieldNames.size 0
+  let mut recDeclCount : Nat := 0
+
   for c in cone do
     if let some cinfo := env.find? c then
-      let (_, st) := (do
+      let (_, (_, localOpened, localRec)) := (do
         scanExprForStruct structName recNames projConstMap cinfo.type
         if let some v := cinfo.value? (allowOpaque := true) then
-          scanExprForStruct structName recNames projConstMap v).run exprState
-      exprState := st
-  let (_, openedIdx, usedRec) := exprState
-  logInfo m!"=== Field Projection Audit: `{thmName}` on `{structName}` ==="
-  if usedRec then
-    logInfo m!"  [eliminator] `{structName}.rec` / `casesOn` invoked in cone (all fields destructured)."
+          scanExprForStruct structName recNames projConstMap v).run ({}, {}, false)
+      if localRec then
+        recDeclCount := recDeclCount + 1
+      for idx in localOpened do
+        if idx < fieldDeclCounts.size then
+          fieldDeclCounts := fieldDeclCounts.set! idx (fieldDeclCounts[idx]! + 1)
+
+  logInfo m!"=== Field Projection Audit: `{thmName}` on `{structName}` ({cone.size} active declarations) ==="
+  logInfo m!"  [ELIMINATORS] `{structName}.rec` / `casesOn` / `recOn`: {recDeclCount} declaration(s)"
   for i in [:sinfo.fieldNames.size] do
     let fname := sinfo.fieldNames[i]!
-    if usedRec || openedIdx.contains i then
-      logInfo m!"  [OPENED]   {structName}.{fname}"
+    let cnt := fieldDeclCounts[i]!
+    if cnt > 0 then
+      logInfo m!"  [OPENED]   {structName}.{fname} — {cnt} declaration(s)"
     else
-      logWarning m!"  [UNOPENED] {structName}.{fname} (carried in cone but never projected or eliminated)"
+      logWarning m!"  [UNOPENED] {structName}.{fname} — 0 declarations (carried in cone but never directly projected)"
 
 end MetaCodex.Core
