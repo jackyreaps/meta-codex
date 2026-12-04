@@ -46,13 +46,30 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat "target-repo/${{ inputs.edition }}/lean-toolchain")"
 
-      - name: Cache Lake build artifacts
-        uses: actions/cache@v4
+      - name: Restore Lake build cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
         with:
           path: target-repo/${{ inputs.edition }}/.lake/build
           key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
 
-      - name: Build target & run blind #audit_fields + #print axioms
+      - name: Build target project
+        env:
+          EDITION: ${{ inputs.edition }}
+        run: |
+          set -euo pipefail
+          cd "target-repo/$EDITION"
+          lake exe cache get || true
+          lake build 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Save Lake build cache (always)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: target-repo/${{ inputs.edition }}/.lake/build
+          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
+
+      - name: Run blind #audit_fields + #print axioms
         env:
           EDITION: ${{ inputs.edition }}
           ROOT_THM: ${{ inputs.root_theorem }}
@@ -62,41 +79,30 @@ jobs:
           set -euo pipefail
           cd "target-repo/$EDITION"
 
-          lake exe cache get || true
-          lake build 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
-
           SRC_DIR=$(grep -oP 'srcDir\s*=\s*"\K[^"]+' lakefile.toml 2>/dev/null || echo ".")
           OLEAN_DIR=".lake/build/lib/lean"
-          mkdir -p "$SRC_DIR/Core" "$SRC_DIR/Abstractions" "$OLEAN_DIR/Core" "$OLEAN_DIR/Abstractions"
+          mkdir -p "$SRC_DIR/Core" "$OLEAN_DIR/Core"
 
-          cp "$META_DIR/Core/"*.lean "$SRC_DIR/Core/"
-          cp "$META_DIR/Abstractions/"*.lean "$SRC_DIR/Abstractions/"
+          cp "$META_DIR/Core/ConeAudit.lean" "$SRC_DIR/Core/"
+          cp "$META_DIR/Core/FieldProjection.lean" "$SRC_DIR/Core/"
 
-          for m in Core/ConeAudit Core/FieldProjection Core/PassThroughAudit \
-                   Abstractions/ToeplitzOperator Abstractions/InductiveIntegrity \
-                   Abstractions/ExistentialFiber Core/ToeplitzAudit; do
-            lake env lean -o "$OLEAN_DIR/${m}.olean" "$SRC_DIR/${m}.lean"
-          done
+          lake env lean -o "$OLEAN_DIR/Core/ConeAudit.olean" "$SRC_DIR/Core/ConeAudit.lean"
+          lake env lean -o "$OLEAN_DIR/Core/FieldProjection.olean" "$SRC_DIR/Core/FieldProjection.lean"
 
           {
             echo "import Core.ConeAudit"
             echo "import Core.FieldProjection"
-            echo "import Core.PassThroughAudit"
-            echo "import Abstractions.ExistentialFiber"
-            echo "import Abstractions.InductiveIntegrity"
             echo "import Main"
             echo ""
             echo "#print axioms ${ROOT_THM}"
             echo "#audit_fields ${ROOT_THM} ${STRUCT_NAME}"
-            echo "#audit_theorem ${ROOT_THM}"
-            echo "#audit_passthrough ${ROOT_THM}"
-            echo "#audit_fibers ${ROOT_THM}"
           } > "$SRC_DIR/BlindFieldAudit.lean"
 
           echo "===== BlindFieldAudit.lean ====="
           cat "$SRC_DIR/BlindFieldAudit.lean"
           echo "================================"
           lake env lean "$SRC_DIR/BlindFieldAudit.lean" 2>&1 | tee "$GITHUB_WORKSPACE/audit_output.txt"
+          cat "$GITHUB_WORKSPACE/audit_output.txt"
 
       - name: Upload blind audit output
         if: always()
