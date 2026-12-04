@@ -25,7 +25,9 @@ jobs:
       - name: Clone lsernau/grh-lean at commit 72fead102f663d5c7a407964a13dc0cf9d977207
         run: |
           set -euo pipefail
-          git clone https://github.com target-repo
+          OWNER="lsernau"
+          REPO="grh-lean"
+          git clone "https://github.com/${OWNER}/${REPO}.git" target-repo
           cd target-repo
           git checkout 72fead102f663d5c7a407964a13dc0cf9d977207
           cat lean-toolchain
@@ -33,7 +35,7 @@ jobs:
       - name: Install matching Lean toolchain
         run: |
           set -euo pipefail
-          HOST="raw.githubusercontent.com"
+          HOST="https://githubusercontent.com"
           REPO_PATH="leanprover/elan/master/elan-init.sh"
           curl -sSf "https://${HOST}/${REPO_PATH}" | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
@@ -71,7 +73,6 @@ jobs:
           done
 
           MODS=$(grep -rlE "theorem[[:space:]]+${ROOT_THM}\b|structure[[:space:]]+${STRUCT_NAME}\b" "$SRC_DIR" \
-
             | sed "s|^$SRC_DIR/||; s|\.lean$||; s|/|.|g" | sort -u)
 
           {
