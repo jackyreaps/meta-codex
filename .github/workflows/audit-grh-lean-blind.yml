@@ -3,6 +3,10 @@ name: Blind Field Audit on lsernau/grh-lean (4.33.1)
 on:
   workflow_dispatch:
     inputs:
+      edition:
+        description: 'Subdirectory in lsernau/grh-lean (grh or grh-compact)'
+        required: false
+        default: 'grh'
       root_theorem:
         description: 'Top-level theorem name to walk (default: riemannHypothesis)'
         required: false
@@ -30,34 +34,36 @@ jobs:
           git clone "https://github.com/${OWNER}/${REPO}.git" target-repo
           cd target-repo
           git checkout 72fead102f663d5c7a407964a13dc0cf9d977207
-          cat lean-toolchain
+          ls -la
+          cat "${{ inputs.edition }}/lean-toolchain"
 
       - name: Install matching Lean toolchain
         run: |
           set -euo pipefail
-          HOST="https://githubusercontent.com"
+          HOST="raw.githubusercontent.com"
           REPO_PATH="leanprover/elan/master/elan-init.sh"
           curl -sSf "https://${HOST}/${REPO_PATH}" | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$(cat target-repo/lean-toolchain)"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat "target-repo/${{ inputs.edition }}/lean-toolchain")"
 
       - name: Cache Lake build artifacts
         uses: actions/cache@v4
         with:
-          path: target-repo/.lake/build
-          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ hashFiles('target-repo/lake-manifest.json') }}
+          path: target-repo/${{ inputs.edition }}/.lake/build
+          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
 
       - name: Build target & run blind #audit_fields + #print axioms
         env:
+          EDITION: ${{ inputs.edition }}
           ROOT_THM: ${{ inputs.root_theorem }}
           STRUCT_NAME: ${{ inputs.struct_name }}
           META_DIR: ${{ github.workspace }}/meta-codex
         run: |
           set -euo pipefail
-          cd target-repo
+          cd "target-repo/$EDITION"
 
           lake exe cache get || true
-          lake build 2>&1 | tee ../build.log
+          lake build 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
           SRC_DIR=$(grep -oP 'srcDir\s*=\s*"\K[^"]+' lakefile.toml 2>/dev/null || echo ".")
           OLEAN_DIR=".lake/build/lib/lean"
@@ -72,7 +78,8 @@ jobs:
             lake env lean -o "$OLEAN_DIR/${m}.olean" "$SRC_DIR/${m}.lean"
           done
 
-          MODS=$(grep -rlE "theorem[[:space:]]+${ROOT_THM}\b|structure[[:space:]]+${STRUCT_NAME}\b" "$SRC_DIR" \
+          # Find the module(s) that declare `theorem riemannHypothesis` or `structure OpenLiteratureStatements`
+          MODS=$(grep -rlE "^[[:space:]]*(theorem|structure)[[:space:]]+(${ROOT_THM}|${STRUCT_NAME})\b" "$SRC_DIR" \
             | sed "s|^$SRC_DIR/||; s|\.lean$||; s|/|.|g" | sort -u)
 
           {
@@ -93,16 +100,15 @@ jobs:
           echo "===== BlindFieldAudit.lean ====="
           cat "$SRC_DIR/BlindFieldAudit.lean"
           echo "================================"
-          lake env lean "$SRC_DIR/BlindFieldAudit.lean" 2>&1 | tee ../audit_output.txt
-          cat ../audit_output.txt
+          lake env lean "$SRC_DIR/BlindFieldAudit.lean" 2>&1 | tee "$GITHUB_WORKSPACE/audit_output.txt"
 
       - name: Upload blind audit output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: blind-field-audit-grh-lean
+          name: blind-field-audit-${{ inputs.edition }}
           path: |
             build.log
             audit_output.txt
-            target-repo/**/BlindFieldAudit.lean
+            target-repo/${{ inputs.edition }}/**/BlindFieldAudit.lean
           if-no-files-found: warn
