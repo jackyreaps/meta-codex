@@ -78,17 +78,13 @@ jobs:
             lake env lean -o "$OLEAN_DIR/${m}.olean" "$SRC_DIR/${m}.lean"
           done
 
-          # Find the module(s) that declare `theorem riemannHypothesis` or `structure OpenLiteratureStatements`
-          MODS=$(grep -rlE "^[[:space:]]*(theorem|structure)[[:space:]]+(${ROOT_THM}|${STRUCT_NAME})\b" "$SRC_DIR" \
-            | sed "s|^$SRC_DIR/||; s|\.lean$||; s|/|.|g" | sort -u)
-
           {
             echo "import Core.ConeAudit"
             echo "import Core.FieldProjection"
             echo "import Core.PassThroughAudit"
             echo "import Abstractions.ExistentialFiber"
             echo "import Abstractions.InductiveIntegrity"
-            for m in $MODS; do echo "import $m"; done
+            echo "import Main"
             echo ""
             echo "#print axioms ${ROOT_THM}"
             echo "#audit_fields ${ROOT_THM} ${STRUCT_NAME}"
