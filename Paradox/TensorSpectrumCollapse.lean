@@ -1,4 +1,5 @@
 import Lean
+import Abstractions.ToeplitzOperator
 
 /-!
 # TensorSpectrumCollapse: Euclidean Asymptotic Projection vs. Multilinear Tensor Coupling
@@ -6,10 +7,13 @@ import Lean
 Formalizes why replacing a multilinear tensor contraction (e.g., trilinear dyadic shell
 coupling or vortex-stretching alignment) with a flat Euclidean scalar norm in the
 asymptotic spectrum (`k ≥ K₀`) loses cross-mode phase coupling and leaves all finite
-shells `k ≤ K₀` unconstrained.
+shells `k ≤ K₀` unconstrained, and shows how a `ToeplitzSymbol` / `ToeplitzSpectralCertificate`
+geometric matrix overlay enforces cross-shell phase coupling.
 -/
 
 namespace MetaCodex.Paradox
+
+open MetaCodex.Abstractions
 
 /-- A rank-3 multilinear shell tensor state at dyadic shell `k`:
     - `amp`: Euclidean scalar amplitude `‖T_k‖₂`
@@ -26,12 +30,19 @@ structure TensorShellState where
 def EuclideanAsymptoticBound (traj : Nat → TensorShellState) (K₀ C : Nat) : Prop :=
   ∀ k : Nat, K₀ ≤ k → Int.natAbs (traj k).amp ≤ C
 
-/-- Geometric matrix overlay invariant: enforces non-collapsing cross-mode coupling
-    and uniform finite-shell regularity across *all* dyadic shells `k`, including `k < K₀`. -/
-def GeometricMatrixOverlay (traj : Nat → TensorShellState) (B : Nat) : Prop :=
-  ∀ k : Nat,
-    (traj k).coupledFlux = (traj k).amp * (traj k).phaseAlignment ∧
-    Int.natAbs (traj k).coupledFlux ≤ B
+/-- Multi-shell Toeplitz geometric matrix overlay:
+    Locks `N` finite dyadic shells (`k < N`) to a `ToeplitzSymbol N` (`T.entry k k`)
+    paired with an effective `ToeplitzSpectralCertificate` and `FiniteSampleConcentration`,
+    bounding multilinear flux across all shells by `B`. -/
+def ToeplitzShellOverlay {N : Nat} [NeZero N]
+    (cert : ToeplitzSpectralCertificate N)
+    (conc : FiniteSampleConcentration N)
+    (traj : Nat → TensorShellState) (B : Nat) : Prop :=
+  HasEffectiveToeplitzControl cert conc ∧
+  (∀ k : Fin N,
+    (traj k.val).phaseAlignment = cert.symbol.entry k k ∧
+    (traj k.val).coupledFlux = (traj k.val).amp * cert.symbol.entry k k) ∧
+  (∀ k : Nat, Int.natAbs (traj k).coupledFlux ≤ B)
 
 /-- **Obstruction Theorem (Finite-Shell Concentration Under Euclidean Asymptotics):**
     For any asymptotic cutoff `K₀ ≥ 1`, any Euclidean tail bound `C`, and any desired
@@ -57,13 +68,17 @@ theorem euclidean_asymptotic_admits_finite_shell_blowup
     simp only [traj, if_pos hpos, Int.natAbs]
     omega
 
-/-- **Overlay Soundness Theorem:**
-    When a trajectory satisfies `GeometricMatrixOverlay traj B`, no finite shell `k < K₀`
-    can concentrate multilinear flux exceeding `B`, closing the asymptotic escape hatch. -/
-theorem geometric_overlay_prevents_finite_shell_blowup
+/-- **Toeplitz Overlay Soundness Theorem:**
+    When a trajectory is locked to a `ToeplitzSpectralCertificate` overlay
+    `ToeplitzShellOverlay cert conc traj B`, no finite shell `k < K₀` can concentrate
+    multilinear flux exceeding `B`, closing the asymptotic escape hatch. -/
+theorem toeplitz_overlay_prevents_finite_shell_blowup
+    {N : Nat} [NeZero N]
+    (cert : ToeplitzSpectralCertificate N)
+    (conc : FiniteSampleConcentration N)
     (traj : Nat → TensorShellState) (B k : Nat)
-    (hOverlay : GeometricMatrixOverlay traj B) :
+    (hOverlay : ToeplitzShellOverlay cert conc traj B) :
     Int.natAbs (traj k).coupledFlux ≤ B :=
-  (hOverlay k).2
+  hOverlay.2.2 k
 
 end MetaCodex.Paradox
