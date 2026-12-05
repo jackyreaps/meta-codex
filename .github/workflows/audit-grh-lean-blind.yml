@@ -50,7 +50,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: target-repo/${{ inputs.edition }}/.lake/build
-          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
+          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}
+          restore-keys: |
+            lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-
 
       - name: Build target project (cold only)
         if: steps.cache-restore.outputs.cache-hit != 'true'
@@ -67,7 +69,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: target-repo/${{ inputs.edition }}/.lake/build
-          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
+          key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}
 
       - name: Locate structure namespace
         id: locate-struct
