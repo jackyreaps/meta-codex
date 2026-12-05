@@ -34,7 +34,6 @@ jobs:
           git clone "https://github.com/${OWNER}/${REPO}.git" target-repo
           cd target-repo
           git checkout 72fead102f663d5c7a407964a13dc0cf9d977207
-          ls -la
           cat "${{ inputs.edition }}/lean-toolchain"
 
       - name: Install matching Lean toolchain
@@ -53,7 +52,8 @@ jobs:
           path: target-repo/${{ inputs.edition }}/.lake/build
           key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
 
-      - name: Build target project
+      - name: Build target project (cold only)
+        if: steps.cache-restore.outputs.cache-hit != 'true'
         env:
           EDITION: ${{ inputs.edition }}
         run: |
@@ -63,17 +63,56 @@ jobs:
           lake build 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
       - name: Save Lake build cache (always)
-        if: always()
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: target-repo/${{ inputs.edition }}/.lake/build
           key: lake-${{ runner.os }}-grh-lean-72fead10-${{ inputs.edition }}-${{ hashFiles('target-repo/**/lake-manifest.json') }}
 
+      - name: Locate structure namespace
+        id: locate-struct
+        working-directory: target-repo/${{ inputs.edition }}
+        env:
+          STRUCT_NAME: ${{ inputs.struct_name }}
+        run: |
+          set -euo pipefail
+          HIT=$(grep -rnE "(structure|class)[[:space:]]+${STRUCT_NAME}\b" --include='*.lean' . | head -n1 || true)
+          if [ -z "$HIT" ]; then
+            echo "Structure ${STRUCT_NAME} not found in ${{ inputs.edition }}; listing available structures:"
+            grep -rnE "^[[:space:]]*(structure|class)[[:space:]]+" --include='*.lean' . | head -n 40 || true
+            echo "qualified=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          FILE="${HIT%%:*}"; REST="${HIT#*:}"; LINE="${REST%%:*}"
+
+          NS_QUAL=$(awk -v cutoff="$LINE" '
+            NR > cutoff { exit }
+            /^[[:space:]]*namespace[[:space:]]+/ {
+              for (i = 2; i <= NF; i++) { n++; parts[n] = $i }
+            }
+            /^[[:space:]]*end([[:space:]]|$)/ {
+              if (n > 0) n--
+            }
+            END {
+              for (i = 1; i <= n; i++) printf "%s%s", (i>1?".":""), parts[i]
+              printf "\n"
+            }
+          ' "$FILE")
+
+          if [ -z "$NS_QUAL" ]; then
+            QUAL="$STRUCT_NAME"
+          else
+            QUAL="${NS_QUAL}.${STRUCT_NAME}"
+          fi
+
+          echo "qualified=${QUAL}" >> "$GITHUB_OUTPUT"
+          echo "Resolved: $QUAL (from $FILE:$LINE)"
+
       - name: Run blind #audit_fields + #print axioms
         env:
           EDITION: ${{ inputs.edition }}
           ROOT_THM: ${{ inputs.root_theorem }}
-          STRUCT_NAME: ${{ inputs.struct_name }}
+          QUAL_STRUCT: ${{ steps.locate-struct.outputs.qualified }}
           META_DIR: ${{ github.workspace }}/meta-codex
         run: |
           set -euo pipefail
@@ -95,7 +134,9 @@ jobs:
             echo "import Main"
             echo ""
             echo "#print axioms ${ROOT_THM}"
-            echo "#audit_fields ${ROOT_THM} ${STRUCT_NAME}"
+            if [ -n "$QUAL_STRUCT" ]; then
+              echo "#audit_fields ${ROOT_THM} ${QUAL_STRUCT}"
+            fi
           } > "$SRC_DIR/BlindFieldAudit.lean"
 
           echo "===== BlindFieldAudit.lean ====="
