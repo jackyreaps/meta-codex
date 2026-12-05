@@ -81,7 +81,7 @@ jobs:
           HIT=$(grep -rnE "(structure|class)[[:space:]]+${STRUCT_NAME}\b" --include='*.lean' . | head -n1 || true)
           if [ -z "$HIT" ]; then
             echo "Structure ${STRUCT_NAME} not found in ${{ inputs.edition }}; listing available structures:"
-            grep -rnE "^[[:space:]]*(structure|class)[[:space:]]+" --include='*.lean' . | head -n 40 || true
+            grep -rnE "^[[:space:]]*(structure|class)[[:space:]]+" --include='*.lean' . | head -n 60 || true
             echo "qualified=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -120,7 +120,7 @@ jobs:
           set -euo pipefail
           cd "target-repo/$EDITION"
 
-          SRC_DIR=$(grep -oP 'srcDir\s*=\s*"\K[^"]+' lakefile.toml 2>/dev/null || echo ".")
+          SRC_DIR="src"
           OLEAN_DIR=".lake/build/lib/lean"
           mkdir -p "$SRC_DIR/Core" "$OLEAN_DIR/Core"
 
@@ -155,5 +155,6 @@ jobs:
           path: |
             build.log
             audit_output.txt
-            target-repo/${{ inputs.edition }}/**/BlindFieldAudit.lean
+            target-repo/${{ inputs.edition }}/src/BlindFieldAudit.lean
+            target-repo/${{ inputs.edition }}/src/Core/*.lean
           if-no-files-found: warn
