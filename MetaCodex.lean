@@ -15,3 +15,4 @@ import Paradox.LatticeCardinality
 import Abstractions.ToeplitzOperator
 import Core.ToeplitzAudit
 import Paradox.TensorSpectrumCollapse
+import Paradox.SelectionRuleObstruction
