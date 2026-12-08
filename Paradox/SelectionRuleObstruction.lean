@@ -1,7 +1,7 @@
 /-!
 # SelectionRuleObstruction: Fibration Sections, Ultrametric Fiber Isolation, and External Selection
 
-Intentionally `sorry`-free and pure Lean 4 core.
+Intentionally `sorry`-free and pure Lean 4 core (zero Mathlib dependencies).
 -/
 
 namespace MetaCodex.Paradox
@@ -59,8 +59,8 @@ theorem ultrametric_fiber_isolation {S B : Type}
   have h₂' : U.dist b_mid (F.proj s₂) ≤ r := by rw [U.dist_symm]; exact h₂
   have hTri := U.strong_triangle (F.proj s₁) b_mid (F.proj s₂)
   have hMax : max (U.dist (F.proj s₁) b_mid) (U.dist b_mid (F.proj s₂)) ≤ r :=
-    max_le h₁ h₂'
-  have hLe : U.dist (F.proj s₁) (F.proj s₂) ≤ r := le_trans hTri hMax
+    Nat.max_le.mpr ⟨h₁, h₂'⟩
+  have hLe : U.dist (F.proj s₁) (F.proj s₂) ≤ r := Nat.le_trans hTri hMax
   exact Nat.not_le_of_gt hSep hLe
 
 /-- Corollary: open balls of radius r around points at distance ≥ r are disjoint. -/
@@ -72,8 +72,8 @@ theorem ultrametric_open_balls_disjoint {B : Type}
   have h₂' : U.dist b_mid b₂ < r := by rw [U.dist_symm]; exact h₂
   have hTri := U.strong_triangle b₁ b_mid b₂
   have hMax : max (U.dist b₁ b_mid) (U.dist b_mid b₂) < r :=
-    max_lt h₁ h₂'
-  have hLt : U.dist b₁ b₂ < r := lt_of_le_of_lt hTri hMax
+    Nat.max_lt.mpr ⟨h₁, h₂'⟩
+  have hLt : U.dist b₁ b₂ < r := Nat.lt_of_le_of_lt hTri hMax
   exact Nat.not_lt_of_ge hSep hLt
 
 /-- Theorem 2: internal symmetry-respecting rule cannot uniquely select. -/
@@ -86,8 +86,8 @@ theorem internal_selection_rule_obstruction {S B : Type}
     (hConstOnFiber : internalRule s₁ = internalRule s₂) :
     internalRule s₁ ≠ s₁ := by
   intro hSel
-  have h1 := hEquiv s₁
-  rw [hSwap₁, hConstOnFiber, hSel, hSwap₁] at h1
+  have h1 : internalRule (swap s₁) = swap (internalRule s₁) := hEquiv s₁
+  rw [hSwap₁, ← hConstOnFiber, hSel, hSwap₁] at h1
   exact hNe h1
 
 /-- Theorem 3: selection tower never closes. -/
@@ -140,11 +140,12 @@ theorem internal_rule_cannot_force_identifiability {S B : Type}
     ¬ ∀ a : FibrationArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁),
         a.carrier = s₁ := by
   intro hAll
-  have h2 : FibrationArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁) :=
+  let h2 : FibrationArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁) :=
     { carrier := s₂,
       valid := by rw [← hSwap]; exact (hInv s₁).mp h1,
       projectsTo := hFib.symm }
-  exact hNe (hAll h2).symm
+  have hEq : s₂ = s₁ := hAll h2
+  exact hNe hEq.symm
 
 /-- Theorem 5: non-effective constant is trivially inhabited. -/
 theorem non_effective_constant_trivially_inhabited (H_cand R_rad : Nat) :
