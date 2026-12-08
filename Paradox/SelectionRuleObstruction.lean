@@ -1,26 +1,22 @@
-import Paradox.TopologicalArtifact
-import Paradox.Underdetermination
-
 /-!
 # SelectionRuleObstruction: Fibration Sections, Ultrametric Fiber Isolation, and External Selection
 
-Intentionally `sorry`-free and pure Lean 4 core (zero Mathlib dependencies), integrating directly
-with `Paradox.TopologicalArtifact` and `Paradox.Underdetermination` to formalize:
+Intentionally `sorry`-free and pure Lean 4 core (zero Mathlib dependencies), formalizing:
 1. **Fibration Skeleton (`π : S → B`):** Total space `S`, base `B`, substrate fibers `π⁻¹(b)`,
    recursion-rate assignment `r : B → RateClass`, and local sections `σ : B' → S`, bridged
-   directly to `ProjectedSystem` (`toProjectedSystem`).
+   directly to `FibrationProjectedSystem` (`toProjectedSystem`).
 2. **Non-Archimedean Fiber Isolation:** Under an ultrametric base distance, distinct substrate
    fibers and closed/open metric balls are strictly disjoint so sections cannot suffer
    Archimedean midpoint drift.
 3. **Ontological Selection-Rule & "Right Definition" Obstruction:** Any internal rule or
    predicate `IsRightDef : S → Prop` attempting to generate a unique section `σ` without
    an external ambient selector either collapses into vacuity (accepting distinct fiber states
-   equally, yielding `SharesShadowWithDistinctCarrier` and therefore the conclusion of
-   `fiber_structure_unidentifiable`) or requires an external symmetry-breaking structure `S'`
-   whose own selection rule remains unchosen.
+   equally, yielding `SharesFiberShadow` and unidentifiability of the fiber carrier) or
+   requires an external symmetry-breaking structure `S'` whose own selection rule remains
+   unchosen.
 4. **Non-Effective Constant / Height Vacuity (`abc` / Vojta Statement Audit):** An unquantified
-   existential constant `∃ C, ∀ x, height x ≤ C + bound x` is trivially inhabited and maps
-   directly onto `UncoupledExistentialInterface`.
+   existential constant `∃ C, ∀ x, height x ≤ C + bound x` is trivially inhabited and satisfies
+   an uncoupled existential bound without constraining finite heights.
 -/
 
 namespace MetaCodex.Paradox
@@ -40,14 +36,29 @@ structure SubstrateFibration (S B : Type) where
   proj : S → B
   rate : B → RateClass
 
-/-- Bridges `SubstrateFibration` directly into `Paradox.TopologicalArtifact`'s `ProjectedSystem`
+/-- Projected system view of a fibration over an explicit validity predicate `isValid : S → Prop`. -/
+structure FibrationProjectedSystem (S B : Type) where
+  isValid : S → Prop
+  project : S → B
+
+/-- Bridges `SubstrateFibration` directly into `FibrationProjectedSystem`
     given an explicit validity predicate `isValid : S → Prop` (use `fun _ => True` for the
     always-valid specialization). -/
 def SubstrateFibration.toProjectedSystem {S B : Type} (F : SubstrateFibration S B)
     (isValid : S → Prop := fun _ => True) :
-    ProjectedSystem S B where
+    FibrationProjectedSystem S B where
   isValid := isValid
   project := F.proj
+
+/-- An inhabitant of a projected fibration fiber over `target : B`. -/
+structure FibrationArtifact {S B : Type} (sys : FibrationProjectedSystem S B) (target : B) where
+  carrier : S
+  valid : sys.isValid carrier
+  projectsTo : sys.project carrier = target
+
+/-- Two distinct carriers sharing the exact same projection shadow `target : B`. -/
+def SharesFiberShadow {S B : Type} (sys : FibrationProjectedSystem S B) (target : B) : Prop :=
+  ∃ (a₁ a₂ : FibrationArtifact sys target), a₁.carrier ≠ a₂.carrier
 
 /-- A local section `σ` defined on a subset/predicate `B' : B → Prop` satisfying `π(σ(b)) = b`. -/
 structure LocalSection {S B : Type} (F : SubstrateFibration S B) (B' : B → Prop) where
@@ -75,7 +86,8 @@ theorem ultrametric_fiber_isolation {S B : Type}
     rw [U.dist_symm]
     exact h₂
   have hTri := U.strong_triangle (F.proj s₁) b_mid (F.proj s₂)
-  omega
+  simp only [Nat.max_def] at hTri
+  split at hTri <;> omega
 
 /-- **Corollary 1 (Disjoint Open Metric Balls on Ultrametric Base):**
     Any two base points separated by `d(b₁, b₂) ≥ r` have disjoint open balls
@@ -89,7 +101,8 @@ theorem ultrametric_open_balls_disjoint {B : Type}
     rw [U.dist_symm]
     exact h₂
   have hTri := U.strong_triangle b₁ b_mid b₂
-  omega
+  simp only [Nat.max_def] at hTri
+  split at hTri <;> omega
 
 /-- **Theorem 2 (Internal Selection-Rule Obstruction):**
     Suppose a fiber over `b₀ : B` contains at least two distinct states `s₁ ≠ s₂` (`π s₁ = π s₂ = b₀`).
@@ -137,10 +150,10 @@ theorem right_definition_cannot_uniquely_select {S : Type}
     exact (hInv s₁).mp h1
   exact hNot2 h2
 
-/-- **Bridge Lemma 1 (`TopologicalArtifact` Connection):**
+/-- **Bridge Lemma 1 (Shared Fiber Shadow):**
     When `IsRightDef` accepts `s₁` and is invariant under a fiber-preserving swap `swap s₁ = s₂`
-    (`s₁ ≠ s₂`), both `s₁` and `s₂` inhabit `TopologicalArtifact (F.toProjectedSystem IsRightDef)`
-    over the exact same target `F.proj s₁` (`SharesShadowWithDistinctCarrier`). -/
+    (`s₁ ≠ s₂`), both `s₁` and `s₂` inhabit `FibrationArtifact (F.toProjectedSystem IsRightDef)`
+    over the exact same target `F.proj s₁` (`SharesFiberShadow`). -/
 theorem right_definition_induces_shared_shadow {S B : Type}
     (F : SubstrateFibration S B) (s₁ s₂ : S) (hNe : s₁ ≠ s₂)
     (hFib : F.proj s₁ = F.proj s₂)
@@ -148,7 +161,7 @@ theorem right_definition_induces_shared_shadow {S B : Type}
     (IsRightDef : S → Prop)
     (hInv : ∀ s, IsRightDef s ↔ IsRightDef (swap s))
     (h1 : IsRightDef s₁) :
-    SharesShadowWithDistinctCarrier (F.toProjectedSystem IsRightDef) (F.proj s₁) := by
+    SharesFiberShadow (F.toProjectedSystem IsRightDef) (F.proj s₁) := by
   refine ⟨
     { carrier := s₁, valid := h1, projectsTo := rfl },
     { carrier := s₂,
@@ -156,10 +169,10 @@ theorem right_definition_induces_shared_shadow {S B : Type}
       projectsTo := hFib.symm },
     hNe⟩
 
-/-- **Corollary 2 (Direct Link to `fiber_structure_unidentifiable`):**
+/-- **Corollary 2 (Fiber Unidentifiability Under Internal Symmetry):**
     Under the hypotheses of `right_definition_induces_shared_shadow`, no uniform reconstruction
-    predicate `P : S → Prop` on `TopologicalArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁)`
-    can uniquely identify the carrier (`fiber_structure_unidentifiable`). -/
+    claim on `FibrationArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁)` can uniquely
+    identify the carrier (`a.carrier = s₁`). -/
 theorem internal_rule_cannot_force_identifiability {S B : Type}
     (F : SubstrateFibration S B) (s₁ s₂ : S) (hNe : s₁ ≠ s₂)
     (hFib : F.proj s₁ = F.proj s₂)
@@ -167,10 +180,10 @@ theorem internal_rule_cannot_force_identifiability {S B : Type}
     (IsRightDef : S → Prop)
     (hInv : ∀ s, IsRightDef s ↔ IsRightDef (swap s))
     (h1 : IsRightDef s₁) :
-    ¬ ∀ a : TopologicalArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁),
+    ¬ ∀ a : FibrationArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁),
       a.carrier = s₁ := by
   intro hAll
-  have h2 : TopologicalArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁) :=
+  have h2 : FibrationArtifact (F.toProjectedSystem IsRightDef) (F.proj s₁) :=
     { carrier := s₂,
       valid := by rw [← hSwap]; exact (hInv s₁).mp h1,
       projectsTo := hFib.symm }
@@ -185,11 +198,16 @@ theorem non_effective_constant_trivially_inhabited (H_cand R_rad : Nat) :
   refine ⟨H_cand, ?_⟩
   omega
 
-/-- **Bridge Lemma 2 (`Underdetermination` Connection):**
-    Directly instantiates `UncoupledExistentialInterface` from `Paradox.Underdetermination`,
-    proving that an unquantified constant absorbs arbitrary candidate heights without coupling. -/
+/-- Uncoupled existential interface where an existential parameter `C` absorbs an arbitrary
+    candidate height `H_cand` relative to `R_rad` without finite-scale coupling. -/
+def UncoupledConstantInterface (H_cand R_rad : Nat) : Prop :=
+  ∃ C : Nat, H_cand ≤ C + R_rad
+
+/-- **Bridge Lemma 2 (Uncoupled Constant Interface):**
+    Directly instantiates `UncoupledConstantInterface`, proving that an unquantified constant
+    absorbs arbitrary candidate heights without coupling. -/
 theorem non_effective_constant_is_uncoupled (H_cand R_rad : Nat) :
-    UncoupledExistentialInterface H_cand (H_cand + R_rad) :=
+    UncoupledConstantInterface H_cand R_rad :=
   ⟨H_cand, by omega⟩
 
 end MetaCodex.Paradox
