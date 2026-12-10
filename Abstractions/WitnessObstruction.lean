@@ -54,10 +54,10 @@ theorem refuted_bottleneck_forces_uninhabited_witness {Bottleneck : Prop}
   fun w => hFalse (w.bottleneckGate w.hasPremise)
 
 /-- Inductive `n`-layer wrapper tower stacking `n` decorative `LayeredWitness` shells
-    around a single leaf obligation `Bottleneck`. -/
-def NestedWitnessTower : Nat → Prop → Prop
-  | 0, Bottleneck => Bottleneck
-  | n + 1, Bottleneck => LayeredWitness (NestedWitnessTower n Bottleneck)
+    around a single leaf obligation `Bottleneck` (living in `Type`). -/
+def NestedWitnessTower : Nat → Prop → Type
+  | 0, Bottleneck => PLift Bottleneck
+  | n + 1, Bottleneck => LayeredWitness (Nonempty (NestedWitnessTower n Bottleneck))
 
 /-- **Multi-Layer Tower Collapse:**
     At any stacking depth `n`, inhabiting an `n`-layer nested parameter witness reduces
@@ -67,7 +67,7 @@ theorem nested_tower_collapses_to_leaf (n : Nat) {Bottleneck : Prop}
     Nonempty (NestedWitnessTower n Bottleneck) ↔ Bottleneck := by
   induction n with
   | zero =>
-    exact ⟨fun ⟨hb⟩ => hb, fun hb => ⟨hb⟩⟩
+    exact ⟨fun ⟨⟨hb⟩⟩ => hb, fun hb => ⟨⟨hb⟩⟩⟩
   | succ k ih =>
     dsimp [NestedWitnessTower]
     exact Iff.trans (witness_inhabitation_iff_bottleneck h_dec hp) ih
@@ -107,13 +107,17 @@ partial def collectPropObligations (structName : Name) (prefixPath : String := "
     let projName := structName ++ field
     let some cinfo := env.find? projName | continue
     let path := if prefixPath.isEmpty then field.toString else s!"{prefixPath}.{field}"
-    forallTelescopeReducing cinfo.type fun _ body => do
+    let found ← forallTelescopeReducing cinfo.type fun _ body => do
       if ← isProp body then
-        acc := acc.push (path, body)
+        return #[(path, body)]
       else if let some subStruct := body.getAppFn.constName? then
         if isStructure env subStruct then
-          let subFields ← collectPropObligations subStruct path
-          acc := acc ++ subFields
+          collectPropObligations subStruct path
+        else
+          return #[]
+      else
+        return #[]
+    acc := acc ++ found
   return acc
 
 elab "#audit_witness " id:ident : command => do
