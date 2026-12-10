@@ -16,4 +16,4 @@ import Abstractions.ToeplitzOperator
 import Core.ToeplitzAudit
 import Paradox.TensorSpectrumCollapse
 import Paradox.SelectionRuleObstruction
-import Abstractions.WitnessAbstraction
+import Abstractions.WitnessObstruction
