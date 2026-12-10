@@ -1,7 +1,7 @@
 import Lean
 
 /-!
-# WitnessAbstraction: Bundled Parameter Witnesses, Wrapper Towers, and `#audit_witness`
+# WitnessObstruction: Bundled Parameter Witnesses, Wrapper Towers, and `#audit_witness`
 
 Formalizes and audits bundled spectral/structural parameter witnesses (`LayeredWitness`,
 `NestedWitnessTower`, and withheld definitions) where uninstantiated structures smuggle
